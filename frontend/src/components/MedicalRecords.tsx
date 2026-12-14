@@ -28,7 +28,10 @@ export default function MedicalRecords({ patientId }: { patientId: number }) {
       <nav className="section-actions record-links" aria-label="Пациент">
         <a href="#/patients">К списку пациентов</a>
         {result.status === "success" && (
-          <a href={`#/consultations?patient=${patientId}`}>Новая ИИ-консультация</a>
+          <>
+            <a href={`#/patients/${patientId}`}>Хронология пациента</a>
+            <a href={`#/consultations?patient=${patientId}`}>Новая ИИ-консультация</a>
+          </>
         )}
       </nav>
       <section className="workspace-panel" aria-label="Медзаписи пациента">

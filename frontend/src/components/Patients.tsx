@@ -255,7 +255,7 @@ function Patients() {
                 {filteredPatients.map((patient) => (
                   <tr role="row" key={patient.id}>
                     <th scope="row">
-                      {patient.full_name}
+                      <a className="patient-name" href={`#/patients/${patient.id}`}>{patient.full_name}</a>
                       <span className="patient-id">ID {patient.id}</span>
                     </th>
                     <td role="cell">

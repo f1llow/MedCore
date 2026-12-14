@@ -95,5 +95,5 @@ def delete_patient_endpoint(
             raise
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="У пациента есть связанные медзаписи или консультации. Удаление невозможно."
+            detail="У пациента есть связанные медзаписи, консультации или приёмы. Удаление невозможно."
         ) from exc

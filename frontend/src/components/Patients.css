@@ -201,6 +201,10 @@
   font-weight: 400;
 }
 
+.patient-name {
+  color: #1d4ed8;
+}
+
 .patient-mobile-label {
   display: none;
 }

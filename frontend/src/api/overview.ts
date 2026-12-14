@@ -6,7 +6,7 @@ export interface Statistics {
   medical_records: number;
 }
 
-interface Consultation {
+export interface Consultation {
   id: number;
   patient_id: number | null;
   symptoms: string;

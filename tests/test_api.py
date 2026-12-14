@@ -1,4 +1,7 @@
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
+from threading import Barrier
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -10,7 +13,7 @@ from app.agents.response_validator import REQUIRED_SECTIONS
 from app.core.config import settings
 from app.core.security import create_access_token
 from app.main import app
-from app.models import AIConsultation
+from app.models import AIConsultation, MedicalRecord
 from tests.database_fixture import isolated_api_database
 
 
@@ -155,3 +158,60 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(deletion.status_code, 200)
         self.assertEqual(deletion.json()["consultation_id"], consultation_id)
         self.assertEqual(self.client.get(history_url, headers=owner).json()["total"], 0)
+
+    def test_calendar_rejects_concurrent_bookings_and_scopes_timeline(self):
+        _, owner = self.account()
+        _, other = self.account()
+        patient = self.patient(owner)
+        other_patient = self.patient(other)
+        path = "/appointments/"
+        slot = {
+            "patient_id": patient,
+            "starts_at": "2031-02-05T09:00:00+03:00",
+            "ends_at": "2031-02-05T09:30:00+03:00",
+            "status": "scheduled",
+        }
+        barrier = Barrier(2, timeout=5)
+
+        def reserve():
+            barrier.wait()
+            return self.client.post(path, headers=owner, json=slot)
+
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            responses = list(workers.map(lambda _: reserve(), range(2)))
+        self.assertEqual(sorted(response.status_code for response in responses), [201, 409])
+        appointment = next(response.json() for response in responses if response.status_code == 201)
+        self.assertEqual(self.client.post(path, headers=other, json=slot).status_code, 404)
+        self.assertEqual(self.client.post(path, headers=other, json={**slot, "patient_id": other_patient}).status_code, 201)
+        self.assertEqual(self.client.post(path, headers=owner, json={**slot, "starts_at": "2031-02-05T09:00:00"}).status_code, 422)
+        self.assertEqual(self.client.post(path, headers=owner, json={**slot,
+            "starts_at": "2031-02-05T09:30:00+03:00", "ends_at": "2031-02-05T10:00:00+03:00",
+        }).status_code, 201)
+        self.assertEqual(self.client.put(f"{path}{appointment['id']}", headers=other, json={**slot, "patient_id": other_patient}).status_code, 404)
+        self.assertEqual(self.client.put(f"{path}{appointment['id']}", headers=owner, json={**slot, "status": "cancelled"}).status_code, 200)
+        self.assertEqual(self.client.post(path, headers=owner, json=slot).status_code, 201)
+        params = {"start": "2031-02-05T06:25:00Z", "end": "2031-02-05T06:40:00Z"}
+        self.assertEqual(len(self.client.get(path, headers=owner, params=params).json()), 3)
+        self.assertEqual(len(self.client.get(path, headers=other, params=params).json()), 1)
+
+        record = self.client.post(f"/patients/{patient}/records/", headers=owner, json={"title": "Осмотр", "record_type": "Тест"})
+        self.assertEqual(record.status_code, 201)
+        account_id = self.client.get("/auth/me", headers=owner).json()["id"]
+        with Session(self.test_engine) as session:
+            session.get(MedicalRecord, record.json()["id"]).created_at = datetime(2031, 2, 1, tzinfo=UTC)
+            session.add(AIConsultation(
+                user_id=account_id, patient_id=patient, symptoms="Тест", analysis="Синтетический ответ",
+                created_at=datetime(2031, 2, 2, tzinfo=UTC),
+            ))
+            session.commit()
+        timeline = f"/patients/{patient}/timeline"
+        self.assertEqual(self.client.get(timeline, headers=other).status_code, 404)
+        all_events = self.client.get(timeline, headers=owner).json()
+        self.assertEqual(all_events["total"], 5)
+        self.assertEqual([entry["kind"] for entry in all_events["events"]],
+                         ["appointment", "appointment", "appointment", "consultation", "record"])
+        record_events = self.client.get(timeline, headers=owner, params={"kind": "record"}).json()
+        self.assertEqual([event["title"] for event in record_events["events"]], ["Осмотр"])
+        page = self.client.get(timeline, headers=owner, params={"offset": 3, "limit": 1}).json()
+        self.assertEqual(page["total"], 5)
+        self.assertEqual(page["events"][0]["detail"], "Синтетический ответ")

@@ -1,18 +1,22 @@
 import { useSyncExternalStore } from "react";
-import { Activity, ClipboardList, LayoutDashboard, LogOut, Settings, Users } from "lucide-react";
+import { Activity, CalendarDays, ClipboardList, LayoutDashboard, LogOut, Settings, Users } from "lucide-react";
 import { getProfile, type UserProfile } from "./api/auth";
 import { getAccessToken, setAccessToken, subscribeToSession } from "./api/session";
 import Consultations from "./components/Consultations";
+import Appointments from "./components/Appointments";
 import Login from "./components/Login";
 import MedicalRecords from "./components/MedicalRecords";
 import Patients from "./components/Patients";
+import PatientTimeline from "./components/PatientTimeline";
 import Statistics from "./components/Statistics";
 import { useRequest } from "./useRequest";
+import { demoToken, isDemo } from "./demoMode";
 import "./App.css";
 
 const sections = [
   { path: "#/", title: "Главная", Icon: LayoutDashboard },
   { path: "#/patients", title: "Пациенты", Icon: Users },
+  { path: "#/appointments", title: "Приёмы", Icon: CalendarDays },
   { path: "#/consultations", title: "Консультации", Icon: ClipboardList },
   { path: "#/statistics", title: "Статистика", Icon: Activity },
   { path: "#/settings", title: "Настройки", Icon: Settings },
@@ -34,10 +38,11 @@ function logout() {
 function Workspace({ profile }: { profile: UserProfile }) {
   const hash = useSyncExternalStore(subscribeToLocation, getLocation);
   const [route, query] = hash.split("?", 2);
-  const recordsRoute = /^#\/patients\/([1-9]\d*)\/records$/.exec(route);
-  const patientId = recordsRoute ? Number(recordsRoute[1]) : null;
-  const recordsPatient = patientId !== null && Number.isSafeInteger(patientId) ? patientId : null;
-  const sectionPath = recordsPatient === null ? route : "#/patients";
+  const patientRoute = /^#\/patients\/([1-9]\d*)(\/records)?$/.exec(route);
+  const requestedPatient = patientRoute ? Number(patientRoute[1]) : null;
+  const patientId = Number.isSafeInteger(requestedPatient) ? requestedPatient : null;
+  const showRecords = Boolean(patientRoute?.[2]);
+  const sectionPath = patientId === null ? route : "#/patients";
   const section = sections.find(({ path }) => path === sectionPath) ?? sections[0];
   const { path } = section;
   const initialPatientId = new URLSearchParams(query).get("patient") ?? "";
@@ -56,8 +61,9 @@ function Workspace({ profile }: { profile: UserProfile }) {
       </aside>
 
       <main className="main">
+        {isDemo && <p className="demo-notice">Демо на синтетических данных. Изменения хранятся в этом браузере, ответ ИИ — пример.</p>}
         <header className="workspace-header">
-          <h1>{recordsPatient === null ? section.title : "Медицинские записи"}</h1>
+          <h1>{patientId === null ? section.title : showRecords ? "Медицинские записи" : "Карточка пациента"}</h1>
           <button type="button" className="workspace-button" onClick={logout}>
             <LogOut size={18} aria-hidden="true" /> Выйти
           </button>
@@ -72,9 +78,11 @@ function Workspace({ profile }: { profile: UserProfile }) {
             </nav>
           </>
         )}
-        {path === "#/patients" && (recordsPatient === null ? <Patients /> : (
-          <MedicalRecords key={recordsPatient} patientId={recordsPatient} />
-        ))}
+        {path === "#/patients" && patientId === null && <Patients />}
+        {patientId !== null && (showRecords
+          ? <MedicalRecords key={patientId} patientId={patientId} />
+          : <PatientTimeline key={patientId} patientId={patientId} />)}
+        {path === "#/appointments" && <Appointments key={initialPatientId} initialPatientId={initialPatientId} />}
         {path === "#/consultations" && <Consultations key={initialPatientId} initialPatientId={initialPatientId} />}
         {path === "#/statistics" && <Statistics key="statistics" refreshable />}
         {path === "#/settings" && (
@@ -84,6 +92,14 @@ function Workspace({ profile }: { profile: UserProfile }) {
               {profile.full_name && <div><dt>Имя</dt><dd>{profile.full_name}</dd></div>}
               <div><dt>Email</dt><dd>{profile.email}</dd></div>
             </dl>
+            {import.meta.env.MODE === "demo" && (
+              <button type="button" className="workspace-button entry-actions" onClick={async () => {
+                const { resetDemoData } = await import("./api/demo");
+                resetDemoData();
+                window.location.hash = "#/patients";
+                window.location.reload();
+              }}>Сбросить демоданные</button>
+            )}
           </section>
         )}
       </main>
@@ -113,5 +129,17 @@ function Session() {
 
 export default function App() {
   const token = useSyncExternalStore(subscribeToSession, getAccessToken);
-  return token ? <Session key={token} /> : <Login />;
+  if (token) return <Session key={token} />;
+  if (isDemo) return (
+    <main className="login-page">
+      <div className="login-card">
+        <h1>MedCore</h1>
+        <p>Интерактивное демо на синтетических данных</p>
+        <button type="button" className="workspace-button primary-action" onClick={() => setAccessToken(demoToken)}>
+          Открыть демо
+        </button>
+      </div>
+    </main>
+  );
+  return <Login />;
 }

@@ -117,6 +117,35 @@ test("Patients, medical records, consultations, statistics, and logout", { timeo
     await history.getByText("Синтетический запрос тестового аккаунта.", { exact: true }).waitFor();
   });
 
+  await t.test("shows the patient timeline and books a visit", async () => {
+    const nav = page.getByRole("navigation", { name: "Разделы MedCore" });
+    await nav.getByRole("link", { name: "Пациенты" }).click();
+    await page.getByRole("link", { name: "Тестовая Бета", exact: true }).click();
+    const timeline = page.getByRole("region", { name: "Карточка пациента" });
+    await timeline.getByText("Синтетическая запись", { exact: true }).waitFor();
+    const filter = timeline.getByLabel("Тип события");
+    await filter.selectOption("consultation");
+    await timeline.locator("summary").getByText("ИИ-консультация", { exact: true }).waitFor();
+    assert.equal(await timeline.getByText("Синтетическая запись", { exact: true }).count(), 0);
+
+    await page.getByRole("link", { name: "Записать на приём", exact: true }).click();
+    const calendar = page.getByRole("region", { name: "Недельный календарь" });
+    const monday = calendar.locator(".calendar-day").first();
+    await monday.getByRole("button", { name: "Записать на приём" }).click();
+    const visit = calendar.getByRole("form", { name: "Новый приём" });
+    await visit.getByLabel("Примечание").fill("Демонстрационный приём");
+    await visit.getByRole("button", { name: "Сохранить приём" }).click();
+    await monday.getByText("Демонстрационный приём", { exact: true }).waitFor();
+
+    await monday.getByRole("button", { name: "Записать на приём" }).click();
+    await visit.getByRole("button", { name: "Сохранить приём" }).click();
+    await visit.getByRole("alert").getByText("На это время уже назначен приём.", { exact: true }).waitFor();
+    await visit.getByRole("button", { name: "Отмена" }).click();
+    await monday.getByRole("link", { name: "Тестовая Бета", exact: true }).click();
+    await timeline.getByLabel("Тип события").selectOption("appointment");
+    await timeline.locator("summary").getByText("Приём", { exact: true }).waitFor();
+  });
+
   await t.test("reads live statistics and signs out across tabs", async () => {
     const nav = page.getByRole("navigation", { name: "Разделы MedCore" });
     await nav.getByRole("link", { name: "Статистика" }).click();

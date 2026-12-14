@@ -1,9 +1,11 @@
 
 import axios, { isAxiosError } from "axios";
 import { getAccessToken, setAccessToken } from "./session";
+import { isDemo } from "../demoMode";
 
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || "http://127.0.0.1:8000",
+  baseURL: isDemo ? "/" : import.meta.env.VITE_API_URL || "http://127.0.0.1:8000",
+  adapter: import.meta.env.MODE === "demo" ? (request) => import("./demo").then(({ demoRequest }) => demoRequest(request)) : undefined,
   headers: {
     "Content-Type": "application/json",
   },

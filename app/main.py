@@ -8,6 +8,8 @@ from app.api.patients import router as patients_router
 from app.api.medical_records import router as records_router
 from app.api.agent import router as agent_router
 from app.api.statistics import router as statistics_router
+from app.api.appointments import router as appointments_router
+from app.api.timeline import router as timeline_router
 
 app = FastAPI(
     title=settings.APP_NAME,
@@ -32,6 +34,8 @@ app.include_router(patients_router)
 app.include_router(records_router)
 app.include_router(agent_router)
 app.include_router(statistics_router)
+app.include_router(appointments_router)
+app.include_router(timeline_router)
 
 
 @app.get("/")
