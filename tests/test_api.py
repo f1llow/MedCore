@@ -251,7 +251,9 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.client.post(f"{base}/invitations", headers=receptionist, json={
             "email": doctor_credentials["email"], "role": "doctor",
         }).status_code, 403)
-        registry = self.client.post(f"{base}/patients", headers=receptionist, json={"full_name": "Пациент клиники"})
+        registry = self.client.post(f"{base}/patients", headers=receptionist, json={
+            "full_name": "Пациент клиники", "birth_date": "2000-02-01",
+        })
         self.assertEqual(registry.status_code, 201)
         patient_id = registry.json()["id"]
         doctor_id = self.client.get("/auth/me", headers=doctor).json()["id"]
@@ -291,6 +293,25 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.client.post(complete, headers=second_doctor, json=summary).status_code, 404)
         self.assertEqual(self.client.post(complete, headers=doctor, json=summary).status_code, 204)
         self.assertEqual(self.client.get(visits_url, headers=doctor, params=params).json()[0]["summary"], summary["summary"])
+        history_url = f"{base}/patients/{patient_id}/history"
+        self.assertEqual(self.client.get(history_url, headers=outside).status_code, 404)
+        self.assertEqual(
+            self.client.get(f"{base}/patients/{foreign.json()['id']}/history", headers=manager).status_code, 404,
+        )
+        patient_history = self.client.get(history_url, headers=doctor)
+        self.assertEqual(patient_history.status_code, 200)
+        self.assertEqual(patient_history.json()["patient"]["birth_date"], "2000-02-01")
+        self.assertEqual(patient_history.json()["total"], 1)
+        self.assertEqual([entry["summary"] for entry in patient_history.json()["visits"]], [summary["summary"]])
+        self.assertEqual(self.client.get(history_url, headers=second_doctor).json()["total"], 1)
+        restricted = self.client.get(history_url, headers=receptionist, params={"limit": 1})
+        self.assertEqual(restricted.status_code, 200)
+        self.assertEqual(restricted.json()["total"], 2)
+        self.assertEqual([entry["id"] for entry in restricted.json()["visits"]], [second_visit_id])
+        filtered = self.client.get(history_url, headers=manager, params={"visit_status": "completed"}).json()
+        self.assertEqual(filtered["total"], 1)
+        self.assertEqual(filtered["visits"][0]["id"], visit_id)
+        self.assertIsNone(filtered["visits"][0]["summary"])
         for headers in (receptionist, manager):
             rows = self.client.get(visits_url, headers=headers, params=params).json()
             self.assertEqual(len(rows), 2)
@@ -299,6 +320,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.client.put(f"{visits_url}/{second_visit_id}", headers=receptionist, json={**appt,
             "doctor_id": second_id, "status": "cancelled",
         }).status_code, 200)
+        self.assertEqual(self.client.get(history_url, headers=second_doctor).status_code, 404)
         self.assertEqual(self.client.get(f"{base}/workload", headers=receptionist, params=params).status_code, 403)
         workload = {record["id"]: record for record in self.client.get(f"{base}/workload", headers=manager, params=params).json()}
         self.assertEqual(workload[doctor_id]["completed"], 1)

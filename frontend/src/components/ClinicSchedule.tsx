@@ -212,7 +212,9 @@ function ScheduleWeek({ clinic, roster, week, changeWeek }: {
             <ul className="history-list entry-actions">
               {visits.map((visit) => (
                 <li className="clinic-visit" key={visit.id}>
-                  <h3>{visit.patient_name}</h3>
+                  <h3>{clinic.role === "doctor" && visit.status === "cancelled" ? visit.patient_name : (
+                    <a href={`#/clinic/${clinic.id}/patients/${visit.patient_id}`}>{visit.patient_name}</a>
+                  )}</h3>
                   <p>{visitFormat.formatRange(new Date(visit.starts_at), new Date(visit.ends_at))} · <span>{appointmentLabels[visit.status]}</span></p>
                   {clinic.role !== "doctor" && <p>Врач: {visit.doctor_name}</p>}
                   {visit.summary && <p className="analysis-text">{visit.summary}</p>}

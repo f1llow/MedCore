@@ -1,13 +1,16 @@
 from datetime import datetime
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import AwareDatetime
 from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from app.core.clinic_access import Db, Membership, require_role
 from app.models import Clinic, ClinicMember, ClinicPatient, ClinicVisit, User
-from app.schemas.clinic import DoctorWorkload, Visit, VisitComplete, VisitFields, VisitUpdate
+from app.schemas.clinic import (
+    DoctorWorkload, PatientVisitHistory, RegistryPatient, Visit, VisitComplete,
+    VisitFields, VisitStatus, VisitUpdate,
+)
 
 
 router = APIRouter(prefix="/clinics/{clinic_id}", tags=["Clinic schedule"])
@@ -41,22 +44,64 @@ def find_visit(db: Session, member: ClinicMember, visit_id: int) -> ClinicVisit:
     return visit
 
 
-@router.get("/visits", response_model=list[Visit])
-def list_visits(db: Db, member: Membership, start: AwareDatetime, end: AwareDatetime):
-    check_range(start, end)
-    query = (
+def visible_visit_rows(member: ClinicMember):
+    rows = (
         select(ClinicVisit, ClinicPatient.full_name, func.coalesce(User.full_name, User.email))
         .join(ClinicPatient, and_(ClinicPatient.id == ClinicVisit.patient_id, ClinicPatient.clinic_id == ClinicVisit.clinic_id))
         .join(User, User.id == ClinicVisit.doctor_id)
-        .where(ClinicVisit.clinic_id == member.clinic_id, ClinicVisit.starts_at < end, ClinicVisit.ends_at > start)
+        .where(ClinicVisit.clinic_id == member.clinic_id)
     )
     if member.role == "doctor":
-        query = query.where(ClinicVisit.doctor_id == member.user_id)
+        rows = rows.where(ClinicVisit.doctor_id == member.user_id)
+    return rows
+
+
+@router.get("/visits", response_model=list[Visit])
+def list_visits(db: Db, member: Membership, start: AwareDatetime, end: AwareDatetime):
+    check_range(start, end)
+    query = visible_visit_rows(member).where(ClinicVisit.starts_at < end, ClinicVisit.ends_at > start)
     rows = db.execute(query.order_by(ClinicVisit.starts_at, ClinicVisit.id))
     return [
         visit_payload(visit, patient_name, doctor_name, member.role == "doctor")
         for visit, patient_name, doctor_name in rows
     ]
+
+
+@router.get("/patients/{patient_id}/history", response_model=PatientVisitHistory)
+def patient_visit_history(
+    patient_id: int,
+    db: Db,
+    member: Membership,
+    visit_status: VisitStatus | None = None,
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=20, ge=1, le=100),
+):
+    patient_query = select(ClinicPatient).where(
+        ClinicPatient.clinic_id == member.clinic_id, ClinicPatient.id == patient_id,
+    )
+    if member.role == "doctor":
+        has_assignment = select(ClinicVisit.id).where(
+            ClinicVisit.clinic_id == member.clinic_id, ClinicVisit.patient_id == patient_id,
+            ClinicVisit.doctor_id == member.user_id, ClinicVisit.status != "cancelled",
+        ).exists()
+        patient_query = patient_query.where(has_assignment)
+    patient = db.scalar(patient_query)
+    if patient is None:
+        raise HTTPException(404, "Пациент клиники не найден.")
+
+    query = visible_visit_rows(member).where(ClinicVisit.patient_id == patient.id)
+    if visit_status is not None:
+        query = query.where(ClinicVisit.status == visit_status)
+    total = db.scalar(select(func.count()).select_from(query.with_only_columns(ClinicVisit.id).subquery()))
+    rows = db.execute(query.order_by(ClinicVisit.starts_at.desc(), ClinicVisit.id.desc()).offset(offset).limit(limit))
+    return PatientVisitHistory(
+        patient=RegistryPatient.model_validate(patient),
+        total=total,
+        visits=[
+            visit_payload(visit, name, doctor, member.role == "doctor")
+            for visit, name, doctor in rows
+        ],
+    )
 
 
 def save_visit(db: Session, member: ClinicMember, fields: VisitFields, visit_id: int | None):

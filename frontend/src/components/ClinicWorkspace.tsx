@@ -6,6 +6,7 @@ import {
 import { getErrorMessage } from "../api/client";
 import { useRequest } from "../useRequest";
 import ClinicSchedule from "./ClinicSchedule";
+import ClinicPatientCard from "./ClinicPatientCard";
 
 function InviteForm({ clinicId }: { clinicId: number }) {
   const [email, setEmail] = useState("");
@@ -63,8 +64,11 @@ function Registry({ clinicId, patients, onAdded }: {
 }) {
   const [fullName, setFullName] = useState("");
   const [birthDate, setBirthDate] = useState("");
+  const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const query = search.trim().toLowerCase();
+  const matches = patients.filter(({ full_name }) => full_name.toLowerCase().includes(query));
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy) return;
@@ -98,13 +102,21 @@ function Registry({ clinicId, patients, onAdded }: {
         {error && <p className="workspace-error" role="alert">{error}</p>}
       </form>
       {patients.length > 0 && (
-        <ul className="history-list entry-actions">
-          {patients.map((patient) => (
-            <li className="clinic-visit" key={patient.id}>
-              <strong>{patient.full_name}</strong> · ID {patient.id}{patient.birth_date && ` · ${patient.birth_date.split("-").reverse().join(".")}`}
-            </li>
-          ))}
-        </ul>
+        <>
+          <div className="workspace-form entry-actions">
+            <label>Поиск в регистратуре<input type="search" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
+          </div>
+          {matches.length === 0 ? <p className="entry-actions">Пациенты не найдены.</p> : (
+            <ul className="history-list entry-actions">
+              {matches.map((patient) => (
+                <li className="clinic-visit" key={patient.id}>
+                  <a href={`#/clinic/${clinicId}/patients/${patient.id}`}>{patient.full_name}</a>
+                  <span>ID {patient.id}{patient.birth_date && ` · ${patient.birth_date.split("-").reverse().join(".")}`}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
       )}
     </details>
   );
@@ -134,9 +146,9 @@ function StaffWorkspace({ clinic }: { clinic: ClinicInfo }) {
   );
 }
 
-export default function ClinicWorkspace() {
+function ClinicList({ initialClinicId }: { initialClinicId: number | null }) {
   const { result, reload } = useRequest(listClinics);
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selectedId, setSelectedId] = useState(initialClinicId);
   const [clinicName, setClinicName] = useState("");
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
@@ -215,4 +227,12 @@ export default function ClinicWorkspace() {
         : <StaffWorkspace key={selected.id} clinic={selected} />)}
     </div>
   );
+}
+
+export default function ClinicWorkspace({ initialClinicId, patient }: {
+  initialClinicId: number | null;
+  patient?: { clinicId: number; patientId: number };
+}) {
+  if (patient) return <ClinicPatientCard key={`${patient.clinicId}-${patient.patientId}`} {...patient} />;
+  return <ClinicList key={initialClinicId} initialClinicId={initialClinicId} />;
 }

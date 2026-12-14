@@ -1,4 +1,5 @@
 import api from "./client";
+import type { AppointmentStatus } from "./appointments";
 
 export type ClinicRole = "manager" | "receptionist" | "doctor";
 export type EmployeeRole = Exclude<ClinicRole, "manager">;
@@ -31,7 +32,7 @@ export interface ClinicVisit extends ClinicVisitFields {
   id: number;
   patient_name: string;
   doctor_name: string;
-  status: "scheduled" | "completed" | "cancelled";
+  status: AppointmentStatus;
   summary: string | null;
 }
 
@@ -81,6 +82,21 @@ export async function addClinicPatient(clinicId: number, full_name: string, birt
 
 export async function getClinicVisits(clinicId: number, start: string, end: string, signal: AbortSignal) {
   const { data } = await api.get<ClinicVisit[]>(`/clinics/${clinicId}/visits`, { params: { start, end }, signal });
+  return data;
+}
+
+export async function getPatientVisitHistory(
+  clinicId: number,
+  patientId: number,
+  status: AppointmentStatus | "",
+  offset: number,
+  limit: number,
+  signal: AbortSignal,
+) {
+  const { data } = await api.get<{ patient: RegistryPatient; visits: ClinicVisit[]; total: number }>(
+    `/clinics/${clinicId}/patients/${patientId}/history`,
+    { params: { visit_status: status || undefined, offset, limit }, signal },
+  );
   return data;
 }
 

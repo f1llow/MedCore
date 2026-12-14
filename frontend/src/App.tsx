@@ -46,10 +46,21 @@ function Workspace({ profile }: { profile: UserProfile }) {
   const requestedPatient = patientRoute ? Number(patientRoute[1]) : null;
   const patientId = Number.isSafeInteger(requestedPatient) ? requestedPatient : null;
   const showRecords = Boolean(patientRoute?.[2]);
-  const sectionPath = patientId === null ? route : "#/patients";
+  const clinicRoute = ClinicWorkspace ? /^#\/clinic\/([1-9]\d*)\/patients\/([1-9]\d*)$/.exec(route) : null;
+  const clinicId = Number(clinicRoute?.[1]);
+  const clinicPatientId = Number(clinicRoute?.[2]);
+  const clinicPatient = Number.isSafeInteger(clinicId) && Number.isSafeInteger(clinicPatientId)
+    ? { clinicId, patientId: clinicPatientId }
+    : undefined;
+  const sectionPath = clinicPatient ? "#/clinic" : patientId === null ? route : "#/patients";
   const section = availableSections.find(({ path }) => path === sectionPath) ?? sections[0];
   const { path } = section;
-  const initialPatientId = new URLSearchParams(query).get("patient") ?? "";
+  const params = new URLSearchParams(query);
+  const initialPatientId = params.get("patient") ?? "";
+  const requestedClinic = Number(params.get("clinic"));
+  const initialClinicId = Number.isSafeInteger(requestedClinic) && requestedClinic > 0 ? requestedClinic : null;
+  const title = clinicPatient ? "Карта пациента клиники" : patientId === null
+    ? section.title : showRecords ? "Медицинские записи" : "Карточка пациента";
 
   return (
     <div className="app">
@@ -67,7 +78,7 @@ function Workspace({ profile }: { profile: UserProfile }) {
       <main className="main">
         {isDemo && <p className="demo-notice">Демо на синтетических данных. Изменения хранятся в этом браузере, ответ ИИ — пример.</p>}
         <header className="workspace-header">
-          <h1>{patientId === null ? section.title : showRecords ? "Медицинские записи" : "Карточка пациента"}</h1>
+          <h1>{title}</h1>
           <button type="button" className="workspace-button" onClick={logout}>
             <LogOut size={18} aria-hidden="true" /> Выйти
           </button>
@@ -88,7 +99,9 @@ function Workspace({ profile }: { profile: UserProfile }) {
           : <PatientTimeline key={patientId} patientId={patientId} />)}
         {path === "#/appointments" && <Appointments key={initialPatientId} initialPatientId={initialPatientId} />}
         {ClinicWorkspace && path === "#/clinic" && (
-          <Suspense fallback={<p role="status">Загрузка рабочего пространства…</p>}><ClinicWorkspace /></Suspense>
+          <Suspense fallback={<p role="status">Загрузка рабочего пространства…</p>}>
+            <ClinicWorkspace initialClinicId={initialClinicId} patient={clinicPatient} />
+          </Suspense>
         )}
         {path === "#/consultations" && <Consultations key={initialPatientId} initialPatientId={initialPatientId} />}
         {path === "#/statistics" && <Statistics key="statistics" refreshable />}

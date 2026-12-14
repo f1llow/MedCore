@@ -77,6 +77,12 @@ class Visit(VisitFields):
     summary: str | None = None
 
 
+class PatientVisitHistory(BaseModel):
+    patient: RegistryPatient
+    visits: list[Visit]
+    total: int
+
+
 class DoctorWorkload(ClinicDoctor):
     scheduled: int
     completed: int
