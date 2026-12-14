@@ -12,6 +12,10 @@ export interface UserProfile {
   full_name: string | null;
 }
 
+export async function register(email: string, password: string, fullName: string): Promise<void> {
+  await api.post("/auth/register", { email, password, full_name: fullName.trim() || null });
+}
+
 export const login = async (
   email: string,
   password: string

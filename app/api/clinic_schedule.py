@@ -1,0 +1,155 @@
+from datetime import datetime
+
+from fastapi import APIRouter, HTTPException, status
+from pydantic import AwareDatetime
+from sqlalchemy import and_, func, select
+from sqlalchemy.orm import Session
+
+from app.core.clinic_access import Db, Membership, require_role
+from app.models import Clinic, ClinicMember, ClinicPatient, ClinicVisit, User
+from app.schemas.clinic import DoctorWorkload, Visit, VisitComplete, VisitFields, VisitUpdate
+
+
+router = APIRouter(prefix="/clinics/{clinic_id}", tags=["Clinic schedule"])
+
+
+def check_range(start: datetime, end: datetime) -> None:
+    if end <= start:
+        raise HTTPException(422, "Конец периода должен быть позже начала.")
+
+
+def lock_schedule(db: Session, clinic_id: int) -> None:
+    # All clinic schedule writes take the same row lock before reading slots.
+    db.execute(select(Clinic.id).where(Clinic.id == clinic_id).with_for_update()).scalar_one()
+
+
+def visit_payload(visit: ClinicVisit, patient_name: str, doctor_name: str, include_summary: bool) -> Visit:
+    return Visit(
+        id=visit.id, patient_id=visit.patient_id, doctor_id=visit.doctor_id,
+        patient_name=patient_name, doctor_name=doctor_name, starts_at=visit.starts_at,
+        ends_at=visit.ends_at, status=visit.status, summary=visit.summary if include_summary else None,
+    )
+
+
+def find_visit(db: Session, member: ClinicMember, visit_id: int) -> ClinicVisit:
+    query = select(ClinicVisit).where(ClinicVisit.clinic_id == member.clinic_id, ClinicVisit.id == visit_id)
+    if member.role == "doctor":
+        query = query.where(ClinicVisit.doctor_id == member.user_id)
+    visit = db.scalar(query)
+    if visit is None:
+        raise HTTPException(404, "Приём не найден.")
+    return visit
+
+
+@router.get("/visits", response_model=list[Visit])
+def list_visits(db: Db, member: Membership, start: AwareDatetime, end: AwareDatetime):
+    check_range(start, end)
+    query = (
+        select(ClinicVisit, ClinicPatient.full_name, func.coalesce(User.full_name, User.email))
+        .join(ClinicPatient, and_(ClinicPatient.id == ClinicVisit.patient_id, ClinicPatient.clinic_id == ClinicVisit.clinic_id))
+        .join(User, User.id == ClinicVisit.doctor_id)
+        .where(ClinicVisit.clinic_id == member.clinic_id, ClinicVisit.starts_at < end, ClinicVisit.ends_at > start)
+    )
+    if member.role == "doctor":
+        query = query.where(ClinicVisit.doctor_id == member.user_id)
+    rows = db.execute(query.order_by(ClinicVisit.starts_at, ClinicVisit.id))
+    return [
+        visit_payload(visit, patient_name, doctor_name, member.role == "doctor")
+        for visit, patient_name, doctor_name in rows
+    ]
+
+
+def save_visit(db: Session, member: ClinicMember, fields: VisitFields, visit_id: int | None):
+    require_role(member, "manager", "receptionist")
+    lock_schedule(db, member.clinic_id)
+    existing = find_visit(db, member, visit_id) if visit_id is not None else None
+    if existing is not None and existing.status == "completed":
+        raise HTTPException(409, "Завершённый приём нельзя перенести или отменить.")
+
+    patient = db.scalar(select(ClinicPatient).where(
+        ClinicPatient.clinic_id == member.clinic_id, ClinicPatient.id == fields.patient_id,
+    ))
+    if patient is None:
+        raise HTTPException(404, "Пациент клиники не найден.")
+    doctor = db.scalar(select(User).join(ClinicMember, ClinicMember.user_id == User.id).where(
+        ClinicMember.clinic_id == member.clinic_id, ClinicMember.role == "doctor",
+        User.id == fields.doctor_id, User.is_active,
+    ))
+    if doctor is None:
+        raise HTTPException(404, "Врач клиники не найден.")
+
+    new_status = fields.status if isinstance(fields, VisitUpdate) else "scheduled"
+    if new_status == "scheduled":
+        overlap = select(ClinicVisit.id).where(
+            ClinicVisit.clinic_id == member.clinic_id,
+            ClinicVisit.doctor_id == doctor.id,
+            ClinicVisit.status != "cancelled",
+            ClinicVisit.starts_at < fields.ends_at,
+            ClinicVisit.ends_at > fields.starts_at,
+        )
+        if existing is not None:
+            overlap = overlap.where(ClinicVisit.id != existing.id)
+        if db.scalar(overlap.limit(1)) is not None:
+            raise HTTPException(409, "У врача уже есть приём на это время.")
+
+    values = fields.model_dump(exclude={"status"})
+    if existing is None:
+        visit = ClinicVisit(clinic_id=member.clinic_id, status=new_status, **values)
+        db.add(visit)
+    else:
+        visit = existing
+        for key, value in values.items():
+            setattr(visit, key, value)
+        visit.status = new_status
+    db.flush()
+    result = visit_payload(visit, patient.full_name, doctor.full_name or doctor.email, False)
+    db.commit()
+    return result
+
+
+@router.post("/visits", response_model=Visit, status_code=status.HTTP_201_CREATED)
+def book_visit(data: VisitFields, db: Db, member: Membership):
+    return save_visit(db, member, data, None)
+
+
+@router.put("/visits/{visit_id}", response_model=Visit)
+def change_visit(visit_id: int, data: VisitUpdate, db: Db, member: Membership):
+    return save_visit(db, member, data, visit_id)
+
+
+@router.post("/visits/{visit_id}/complete", status_code=status.HTTP_204_NO_CONTENT)
+def complete_visit(visit_id: int, data: VisitComplete, db: Db, member: Membership):
+    require_role(member, "doctor")
+    lock_schedule(db, member.clinic_id)
+    visit = find_visit(db, member, visit_id)
+    if visit.status != "scheduled":
+        raise HTTPException(409, "Завершить можно запланированный приём.")
+    visit.status = "completed"
+    visit.summary = data.summary
+    db.commit()
+
+
+@router.get("/workload", response_model=list[DoctorWorkload])
+def clinic_workload(db: Db, member: Membership, start: AwareDatetime, end: AwareDatetime):
+    require_role(member, "manager")
+    check_range(start, end)
+    name = func.coalesce(User.full_name, User.email)
+    rows = db.execute(
+        select(
+            User.id, name.label("name"),
+            func.count(ClinicVisit.id).filter(ClinicVisit.status == "scheduled").label("scheduled"),
+            func.count(ClinicVisit.id).filter(ClinicVisit.status == "completed").label("completed"),
+            func.count(ClinicVisit.id).filter(ClinicVisit.status == "cancelled").label("cancelled"),
+        )
+        .join(ClinicMember, ClinicMember.user_id == User.id)
+        .outerjoin(ClinicVisit, and_(
+            ClinicVisit.clinic_id == ClinicMember.clinic_id,
+            ClinicVisit.doctor_id == User.id,
+            ClinicVisit.starts_at < end,
+            ClinicVisit.ends_at > start,
+        ))
+        .where(ClinicMember.clinic_id == member.clinic_id, ClinicMember.role == "doctor", User.is_active)
+        .group_by(User.id, name)
+        .order_by(name, User.id)
+    ).mappings()
+    return [DoctorWorkload.model_validate(row) for row in rows]

@@ -1,5 +1,5 @@
-import { useSyncExternalStore } from "react";
-import { Activity, CalendarDays, ClipboardList, LayoutDashboard, LogOut, Settings, Users } from "lucide-react";
+import { lazy, Suspense, useSyncExternalStore } from "react";
+import { Activity, Building2, CalendarDays, ClipboardList, LayoutDashboard, LogOut, Settings, Users } from "lucide-react";
 import { getProfile, type UserProfile } from "./api/auth";
 import { getAccessToken, setAccessToken, subscribeToSession } from "./api/session";
 import Consultations from "./components/Consultations";
@@ -13,14 +13,18 @@ import { useRequest } from "./useRequest";
 import { demoToken, isDemo } from "./demoMode";
 import "./App.css";
 
+const ClinicWorkspace = import.meta.env.MODE === "demo" ? null : lazy(() => import("./components/ClinicWorkspace"));
+
 const sections = [
   { path: "#/", title: "Главная", Icon: LayoutDashboard },
   { path: "#/patients", title: "Пациенты", Icon: Users },
+  { path: "#/clinic", title: "Клиника", Icon: Building2 },
   { path: "#/appointments", title: "Приёмы", Icon: CalendarDays },
   { path: "#/consultations", title: "Консультации", Icon: ClipboardList },
   { path: "#/statistics", title: "Статистика", Icon: Activity },
   { path: "#/settings", title: "Настройки", Icon: Settings },
 ] as const;
+const availableSections = import.meta.env.MODE === "demo" ? sections.filter(({ path }) => path !== "#/clinic") : sections;
 
 function subscribeToLocation(callback: () => void) {
   window.addEventListener("hashchange", callback);
@@ -43,7 +47,7 @@ function Workspace({ profile }: { profile: UserProfile }) {
   const patientId = Number.isSafeInteger(requestedPatient) ? requestedPatient : null;
   const showRecords = Boolean(patientRoute?.[2]);
   const sectionPath = patientId === null ? route : "#/patients";
-  const section = sections.find(({ path }) => path === sectionPath) ?? sections[0];
+  const section = availableSections.find(({ path }) => path === sectionPath) ?? sections[0];
   const { path } = section;
   const initialPatientId = new URLSearchParams(query).get("patient") ?? "";
 
@@ -52,7 +56,7 @@ function Workspace({ profile }: { profile: UserProfile }) {
       <aside className="sidebar">
         <a className="brand" href="#/">MedCore</a>
         <nav aria-label="Разделы MedCore">
-          {sections.map(({ path: target, title, Icon }) => (
+          {availableSections.map(({ path: target, title, Icon }) => (
             <a key={target} href={target} aria-current={path === target ? "page" : undefined}>
               <Icon aria-hidden="true" /> {title}
             </a>
@@ -83,6 +87,9 @@ function Workspace({ profile }: { profile: UserProfile }) {
           ? <MedicalRecords key={patientId} patientId={patientId} />
           : <PatientTimeline key={patientId} patientId={patientId} />)}
         {path === "#/appointments" && <Appointments key={initialPatientId} initialPatientId={initialPatientId} />}
+        {ClinicWorkspace && path === "#/clinic" && (
+          <Suspense fallback={<p role="status">Загрузка рабочего пространства…</p>}><ClinicWorkspace /></Suspense>
+        )}
         {path === "#/consultations" && <Consultations key={initialPatientId} initialPatientId={initialPatientId} />}
         {path === "#/statistics" && <Statistics key="statistics" refreshable />}
         {path === "#/settings" && (

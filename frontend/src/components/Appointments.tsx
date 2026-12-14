@@ -2,6 +2,7 @@ import { useCallback, useState, type FormEvent } from "react";
 import { appointmentLabels, getAppointments, saveAppointment, type Appointment, type AppointmentStatus } from "../api/appointments";
 import { getErrorMessage } from "../api/client";
 import { getPatients, type Patient } from "../api/patients";
+import { dateAt, localInput, mondayOf } from "../calendarDates";
 import { useRequest } from "../useRequest";
 
 interface Draft {
@@ -16,15 +17,6 @@ interface Draft {
 const dayFormat = new Intl.DateTimeFormat("ru-RU", { weekday: "short", day: "numeric", month: "short" });
 const weekFormat = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", year: "numeric" });
 const dateFormat = new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium", timeStyle: "short" });
-
-function dateAt(day: Date, offset = 0, hour = 0): Date {
-  return new Date(day.getFullYear(), day.getMonth(), day.getDate() + offset, hour);
-}
-
-function localInput(date: Date): string {
-  const part = (value: number) => String(value).padStart(2, "0");
-  return `${date.getFullYear()}-${part(date.getMonth() + 1)}-${part(date.getDate())}T${part(date.getHours())}:${part(date.getMinutes())}`;
-}
 
 function CalendarWeek({ start, patients, initialPatient, shiftWeek }: {
   start: Date;
@@ -177,10 +169,7 @@ function CalendarWeek({ start, patients, initialPatient, shiftWeek }: {
 }
 
 export default function Appointments({ initialPatientId }: { initialPatientId: string }) {
-  const [week, setWeek] = useState(() => {
-    const today = new Date();
-    return dateAt(today, -((today.getDay() + 6) % 7));
-  });
+  const [week, setWeek] = useState(() => mondayOf(new Date()));
   const { result, reload } = useRequest(getPatients);
   if (result.status === "loading") return <p role="status">Загрузка пациентов…</p>;
   if (result.status === "error") return (

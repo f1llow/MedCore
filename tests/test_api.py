@@ -13,7 +13,7 @@ from app.agents.response_validator import REQUIRED_SECTIONS
 from app.core.config import settings
 from app.core.security import create_access_token
 from app.main import app
-from app.models import AIConsultation, MedicalRecord
+from app.models import AIConsultation, ClinicInvitation, MedicalRecord
 from tests.database_fixture import isolated_api_database
 
 
@@ -215,3 +215,91 @@ class ApiTests(unittest.TestCase):
         page = self.client.get(timeline, headers=owner, params={"offset": 3, "limit": 1}).json()
         self.assertEqual(page["total"], 5)
         self.assertEqual(page["events"][0]["detail"], "Синтетический ответ")
+
+    def test_clinic_invites_schedule_and_role_boundaries(self):
+        _, manager = self.account()
+        receptionist_credentials, receptionist = self.account()
+        doctor_credentials, doctor = self.account()
+        second_credentials, second_doctor = self.account()
+        _, outside = self.account()
+        created = self.client.post("/clinics/", headers=manager, json={"name": "Тестовая клиника"})
+        self.assertEqual(created.status_code, 201)
+        self.assertEqual(created.json()["role"], "manager")
+        clinic_id = created.json()["id"]
+        base = f"/clinics/{clinic_id}"
+
+        for credentials, headers, role in (
+            (receptionist_credentials, receptionist, "receptionist"),
+            (doctor_credentials, doctor, "doctor"),
+            (second_credentials, second_doctor, "doctor"),
+        ):
+            invitation = self.client.post(f"{base}/invitations", headers=manager, json={
+                "email": credentials["email"], "role": role,
+            })
+            self.assertEqual(invitation.status_code, 201)
+            token = invitation.json()["token"]
+            with Session(self.test_engine) as session:
+                self.assertIsNone(session.get(ClinicInvitation, token))
+            self.assertEqual(self.client.post("/clinics/join", headers=outside, json={"token": token}).status_code, 404)
+            accepted = self.client.post("/clinics/join", headers=headers, json={"token": token})
+            self.assertEqual(accepted.status_code, 200)
+            self.assertEqual(accepted.json()["role"], role)
+            self.assertEqual(self.client.post("/clinics/join", headers=headers, json={"token": token}).status_code, 404)
+
+        self.assertEqual(self.client.get("/clinics/", headers=outside).json(), [])
+        self.assertEqual(self.client.get(f"{base}/patients", headers=doctor).status_code, 403)
+        self.assertEqual(self.client.post(f"{base}/invitations", headers=receptionist, json={
+            "email": doctor_credentials["email"], "role": "doctor",
+        }).status_code, 403)
+        registry = self.client.post(f"{base}/patients", headers=receptionist, json={"full_name": "Пациент клиники"})
+        self.assertEqual(registry.status_code, 201)
+        patient_id = registry.json()["id"]
+        doctor_id = self.client.get("/auth/me", headers=doctor).json()["id"]
+        second_id = self.client.get("/auth/me", headers=second_doctor).json()["id"]
+        self.assertEqual({row["id"] for row in self.client.get(f"{base}/doctors", headers=receptionist).json()}, {doctor_id, second_id})
+        appt = {
+            "doctor_id": doctor_id, "patient_id": patient_id,
+            "starts_at": "2031-02-05T09:00:00+03:00", "ends_at": "2031-02-05T09:30:00+03:00",
+        }
+        visits_url = f"{base}/visits"
+        self.assertEqual(self.client.post(visits_url, headers=doctor, json=appt).status_code, 403)
+        barrier = Barrier(2, timeout=5)
+
+        def reserve():
+            barrier.wait()
+            return self.client.post(visits_url, headers=receptionist, json=appt)
+
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            responses = list(workers.map(lambda _: reserve(), range(2)))
+        self.assertEqual(sorted(response.status_code for response in responses), [201, 409])
+        visit_id = next(response.json()["id"] for response in responses if response.status_code == 201)
+        second = self.client.post(visits_url, headers=receptionist, json={**appt, "doctor_id": second_id})
+        self.assertEqual(second.status_code, 201)
+        second_visit_id = second.json()["id"]
+        second_clinic = self.client.post("/clinics/", headers=manager, json={"name": "Другая клиника"}).json()["id"]
+        foreign = self.client.post(f"/clinics/{second_clinic}/patients", headers=manager, json={"full_name": "Чужой пациент"})
+        self.assertEqual(foreign.status_code, 201)
+        self.assertEqual(self.client.post(visits_url, headers=receptionist, json={**appt, "patient_id": foreign.json()["id"]}).status_code, 404)
+
+        params = {"start": "2031-02-05T06:00:00Z", "end": "2031-02-05T07:00:00Z"}
+        self.assertEqual(self.client.get(visits_url, headers=outside, params=params).status_code, 404)
+        self.assertEqual([entry["id"] for entry in self.client.get(visits_url, headers=doctor, params=params).json()], [visit_id])
+        self.assertEqual([entry["id"] for entry in self.client.get(visits_url, headers=second_doctor, params=params).json()], [second_visit_id])
+        summary = {"summary": "Синтетический итог тестового визита"}
+        complete = f"{visits_url}/{visit_id}/complete"
+        self.assertEqual(self.client.post(complete, headers=receptionist, json=summary).status_code, 403)
+        self.assertEqual(self.client.post(complete, headers=second_doctor, json=summary).status_code, 404)
+        self.assertEqual(self.client.post(complete, headers=doctor, json=summary).status_code, 204)
+        self.assertEqual(self.client.get(visits_url, headers=doctor, params=params).json()[0]["summary"], summary["summary"])
+        for headers in (receptionist, manager):
+            rows = self.client.get(visits_url, headers=headers, params=params).json()
+            self.assertEqual(len(rows), 2)
+            self.assertTrue(all(entry["summary"] is None for entry in rows))
+        self.assertEqual(self.client.put(f"{visits_url}/{visit_id}", headers=receptionist, json={**appt, "status": "cancelled"}).status_code, 409)
+        self.assertEqual(self.client.put(f"{visits_url}/{second_visit_id}", headers=receptionist, json={**appt,
+            "doctor_id": second_id, "status": "cancelled",
+        }).status_code, 200)
+        self.assertEqual(self.client.get(f"{base}/workload", headers=receptionist, params=params).status_code, 403)
+        workload = {record["id"]: record for record in self.client.get(f"{base}/workload", headers=manager, params=params).json()}
+        self.assertEqual(workload[doctor_id]["completed"], 1)
+        self.assertEqual(workload[second_id]["cancelled"], 1)

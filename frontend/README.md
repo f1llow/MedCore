@@ -1,3 +1,3 @@
-# MedCore frontend
+# Интерфейс MedCore
 
-Интерфейс MedCore на React, TypeScript и Vite. [Описание проекта, скриншоты и команды запуска](../README.md).
+Здесь приложение на React и TypeScript. [Скриншоты, запуск и тесты](../README.md)

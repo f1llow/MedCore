@@ -168,4 +168,86 @@ test("Patients, medical records, consultations, statistics, and logout", { timeo
     assert.equal(await page.evaluate(() => localStorage.getItem("access_token")), null);
     assert.deepEqual(errors, []);
   });
+
+  await t.test("a clinic receptionist books a visit and only the assigned doctor records its outcome", async () => {
+    const manager = await browser.newPage();
+    const receptionist = await browser.newPage();
+    const doctor = await browser.newPage();
+    for (const tab of [manager, receptionist, doctor]) tab.setDefaultTimeout(7500);
+
+    const openClinic = async (tab) => tab.getByRole("link", { name: "Клиника", exact: true }).click();
+    const signUp = async (tab, email, name) => {
+      await tab.goto(localAddress);
+      await tab.getByRole("button", { name: "Создать аккаунт" }).click();
+      await tab.getByRole("textbox", { name: "Имя", exact: true }).fill(name);
+      await tab.getByRole("textbox", { name: "Email", exact: true }).fill(email);
+      await tab.getByLabel("Пароль").fill(randomUUID());
+      await tab.getByRole("button", { name: "Зарегистрироваться" }).click();
+      await openClinic(tab);
+    };
+    const receptionistMail = `reception-${randomUUID()}@example.com`;
+    const doctorMail = `doctor-${randomUUID()}@example.com`;
+
+    await manager.goto(localAddress);
+    await manager.getByRole("textbox", { name: "Email" }).fill(credentials.email);
+    await manager.getByLabel("Пароль").fill(credentials.password);
+    await manager.getByRole("button", { name: "Войти", exact: true }).click();
+    await openClinic(manager);
+    await manager.getByText("Создать клинику", { exact: true }).click();
+    const creation = manager.getByRole("form", { name: "Создание клиники" });
+    await creation.getByLabel("Название клиники").fill("Учебная клиника");
+    await creation.getByRole("button", { name: "Создать рабочее пространство" }).click();
+    await manager.getByText("Клиника создана.").waitFor();
+    await manager.getByText("Пригласить сотрудника", { exact: true }).click();
+
+    const invite = manager.getByRole("form", { name: "Приглашение сотрудника" });
+    const code = manager.getByRole("textbox", { name: "Код для сотрудника" });
+    async function issueCode(email, role) {
+      await invite.getByLabel("Email сотрудника").fill(email);
+      await invite.getByRole("combobox", { name: "Роль сотрудника" }).selectOption(role);
+      await invite.getByRole("button", { name: "Создать код" }).click();
+      await code.waitFor();
+      return code.inputValue();
+    }
+    const doctorCode = await issueCode(doctorMail, "doctor");
+    const receptionistCode = await issueCode(receptionistMail, "receptionist");
+    assert.notEqual(doctorCode, receptionistCode);
+
+    async function accept(tab, token) {
+      await tab.getByText("Принять приглашение", { exact: true }).click();
+      const join = tab.getByRole("form", { name: "Вход в клинику по коду" });
+      await join.getByLabel("Код приглашения").fill(token);
+      await join.getByRole("button", { name: "Войти в клинику" }).click();
+      await tab.getByText("Приглашение принято.").waitFor();
+    }
+    await signUp(doctor, doctorMail, "Демо врач");
+    await accept(doctor, doctorCode);
+    await doctor.getByRole("heading", { name: "Мои приёмы" }).waitFor();
+    await signUp(receptionist, receptionistMail, "Демо регистратор");
+    await accept(receptionist, receptionistCode);
+
+    await receptionist.getByText(/^Регистратура ·/).click();
+    const registry = receptionist.getByRole("form", { name: "Добавить пациента клиники" });
+    await registry.getByLabel("ФИО пациента").fill("Синтетический пациент клиники");
+    await registry.getByRole("button", { name: "Добавить в регистратуру" }).click();
+    await receptionist.getByRole("button", { name: "Записать в клинику" }).click();
+    const booking = receptionist.getByRole("form", { name: "Запись в клинику" });
+    await booking.getByRole("button", { name: "Сохранить запись" }).click();
+    await receptionist.getByText("Приём сохранён.").waitFor();
+    await receptionist.getByRole("heading", { name: "Синтетический пациент клиники" }).waitFor();
+
+    await doctor.getByRole("button", { name: "Обновить расписание" }).click();
+    await doctor.getByRole("button", { name: "Завершить приём" }).click();
+    const completion = doctor.getByRole("form", { name: "Завершение приёма" });
+    const privateOutcome = "Синтетический итог врача";
+    await completion.getByRole("textbox", { name: "Итог визита" }).fill(privateOutcome);
+    await completion.getByRole("button", { name: "Завершить визит" }).click();
+    await doctor.getByText(privateOutcome, { exact: true }).waitFor();
+    await receptionist.getByRole("button", { name: "Обновить расписание" }).click();
+    await receptionist.getByText("Завершён", { exact: true }).waitFor();
+    assert.equal(await receptionist.getByText(privateOutcome, { exact: true }).count(), 0);
+    await manager.getByRole("button", { name: "Обновить расписание" }).click();
+    await manager.getByRole("region", { name: "Загрузка врачей" }).getByText(/Завершено: 1/).waitFor();
+    assert.equal(await manager.getByText(privateOutcome, { exact: true }).count(), 0);
+  });
 });

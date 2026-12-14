@@ -257,6 +257,44 @@ body {
   border-radius: 8px;
 }
 
+.clinic-workspace {
+  display: grid;
+  gap: 12px;
+}
+
+.clinic-workspace > .workspace-panel {
+  margin: 0;
+}
+
+.clinic-disclosure {
+  overflow-wrap: anywhere;
+}
+
+.clinic-disclosure + .clinic-disclosure {
+  margin-top: 8px;
+}
+
+.clinic-disclosure summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.clinic-roster-refresh {
+  padding-inline: 8px;
+}
+
+.clinic-visit {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  padding-block: 10px;
+  overflow-wrap: anywhere;
+}
+
+.clinic-visit h3 {
+  font-size: 16px;
+}
+
 .demo-notice {
   margin-bottom: 12px;
   padding: 8px 10px;
