@@ -1,0 +1,29 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.local
+*.pem
+*.key
+*.p12
+*.pfx
+/api.code-workspace
+
+# Dependencies and generated output
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+node_modules/
+dist/
+dist-ssr/
+*.tsbuildinfo
+*.log
+
+# Local database backups
+backups/
+*.dump
+*.backup
+*.sql
+*.sql.gz

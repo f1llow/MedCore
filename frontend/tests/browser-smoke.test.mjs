@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
+import { createServer } from "vite";
+
+const frontend = fileURLToPath(new URL("../", import.meta.url));
+
+test("Patients, medical records, consultations, statistics, and logout", { timeout: 90000 }, async (t) => {
+  const api = new URL(process.env.MEDCORE_TEST_API_ORIGIN);
+  assert.equal(api.hostname, "127.0.0.1");
+  assert.notEqual(api.port, "8000", "Use the API started by tests.run_browser_smoke");
+
+  const credentials = { email: `medcore-${randomUUID()}@example.com`, password: randomUUID() };
+  const registration = await fetch(new URL("/auth/register", api), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(credentials),
+  });
+  assert.equal(registration.status, 201);
+
+  const vite = await createServer({
+    root: frontend,
+    define: { "import.meta.env.VITE_API_URL": JSON.stringify("/api") },
+    server: {
+      host: "127.0.0.1",
+      strictPort: true,
+      proxy: {
+        "/api": { target: api.origin, rewrite: (path) => path.replace(/^\/api/, "") },
+      },
+    },
+  });
+  t.after(() => vite.close());
+  await vite.listen(0);
+  const localAddress = vite.resolvedUrls.local[0];
+
+  const browser = await chromium.launch({ channel: process.env.MEDCORE_BROWSER_CHANNEL || "chrome" });
+  t.after(() => browser.close());
+  const context = await browser.newContext({
+    viewport: { width: 1100, height: 900 },
+    timezoneId: "America/New_York",
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(7500);
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+
+  await t.test("signs in and preserves patient edits after a reload", async () => {
+    await page.goto(localAddress);
+    await page.getByRole("textbox", { name: "Email" }).fill(credentials.email);
+    await page.getByLabel("Пароль").fill("invalid-password");
+    await page.getByRole("button", { name: "Войти", exact: true }).click();
+    await page.getByRole("alert").getByText("Неверный email или пароль").waitFor();
+    await page.getByLabel("Пароль").fill(credentials.password);
+    await page.getByRole("button", { name: "Войти", exact: true }).click();
+
+    const nav = page.getByRole("navigation", { name: "Разделы MedCore" });
+    await nav.getByRole("link", { name: "Пациенты" }).click();
+    await page.getByRole("button", { name: "Добавить пациента" }).click();
+    const patients = page.getByRole("region", { name: "Пациенты" });
+    const form = patients.locator("form");
+    await form.getByLabel("ФИО").fill("Тестовый Альфа");
+    await form.getByLabel("Дата рождения").fill("2000-05-15");
+    await form.getByRole("button", { name: "Сохранить", exact: true }).click();
+    await patients.getByText("Пациент добавлен.").waitFor();
+
+    const alpha = patients.getByRole("row").filter({ hasText: "Тестовый Альфа" });
+    await alpha.getByRole("button", { name: "Изменить" }).click();
+    await form.getByLabel("ФИО").fill("Тестовая Бета");
+    await form.getByLabel("Пол").selectOption("female");
+    await form.getByRole("button", { name: "Сохранить", exact: true }).click();
+    await patients.getByText("Изменения сохранены.").waitFor();
+    await page.reload();
+    const beta = patients.getByRole("row").filter({ hasText: "Тестовая Бета" });
+    await beta.getByText("15.05.2000", { exact: true }).waitFor();
+    await beta.getByRole("cell", { name: "Женский", exact: true }).waitFor();
+
+    const search = patients.getByRole("searchbox", { name: "Поиск по ФИО" });
+    await search.fill("несуществующий пациент");
+    await patients.getByText("Пациенты не найдены.", { exact: true }).waitFor();
+    await search.fill("  БЕТА  ");
+    await beta.waitFor();
+  });
+
+  await t.test("saves a medical record and a linked consultation", async () => {
+    await page.getByRole("link", { name: "Медзаписи" }).click();
+    await page.getByRole("heading", { name: "Медицинские записи" }).waitFor();
+    await page.getByRole("button", { name: "Добавить медзапись" }).click();
+    const record = page.getByRole("form", { name: "Новая медзапись" });
+    await record.getByLabel("Название").fill("Синтетическая запись");
+    await record.getByLabel("Тип записи").fill("Тест");
+    await record.getByLabel("Описание").fill("Данные созданы браузерным тестом.");
+    await record.getByRole("button", { name: "Сохранить медзапись" }).click();
+    await page.getByText("Медзапись добавлена.", { exact: true }).waitFor();
+
+    await page.reload();
+    await page.getByText("Синтетическая запись", { exact: true }).click();
+    await page.getByText("Данные созданы браузерным тестом.", { exact: true }).waitFor();
+    await page.getByRole("link", { name: "Новая ИИ-консультация" }).click();
+    const consultation = page.getByRole("region", { name: "Новая ИИ-консультация" });
+    const patientOption = consultation.getByRole("option", { name: /Тестовая Бета/ });
+    await patientOption.waitFor({ state: "attached" });
+    const patientId = await patientOption.getAttribute("value");
+    assert.ok(patientId);
+    assert.equal(await consultation.getByRole("combobox", { name: "Пациент" }).inputValue(), patientId);
+    await consultation.getByRole("textbox", { name: "Симптомы" }).fill("Синтетический запрос тестового аккаунта.");
+    await consultation.getByRole("button", { name: "Получить ИИ-анализ" }).click();
+    await consultation.getByText("Консультация сохранена в истории.", { exact: true }).waitFor();
+    const result = consultation.getByRole("region", { name: "Результат консультации" });
+    assert.equal(await result.locator("dt").count(), 6);
+
+    await page.reload();
+    const history = page.getByRole("region", { name: "История консультаций" });
+    await history.locator("summary").click();
+    await history.getByText(`Пациент №${patientId}`, { exact: true }).waitFor();
+    await history.getByText("Синтетический запрос тестового аккаунта.", { exact: true }).waitFor();
+  });
+
+  await t.test("reads live statistics and signs out across tabs", async () => {
+    const nav = page.getByRole("navigation", { name: "Разделы MedCore" });
+    await nav.getByRole("link", { name: "Статистика" }).click();
+    const stats = page.getByRole("region", { name: "Сводка" });
+    for (const label of ["Пациенты", "ИИ-консультации", "Медицинские записи"]) {
+      await stats.locator(".stat-card").filter({ hasText: label }).getByText("1", { exact: true }).waitFor();
+    }
+
+    await page.setViewportSize({ width: 320, height: 900 });
+    await nav.getByRole("link", { name: "Пациенты" }).click();
+    await page.getByRole("row").filter({ hasText: "Тестовая Бета" }).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+
+    const otherTab = await context.newPage();
+    await otherTab.goto(localAddress + "#/settings");
+    await otherTab.getByText(credentials.email, { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Выйти", exact: true }).click();
+    await page.getByRole("button", { name: "Войти", exact: true }).waitFor();
+    await otherTab.getByRole("button", { name: "Войти", exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem("access_token")), null);
+    assert.deepEqual(errors, []);
+  });
+});
