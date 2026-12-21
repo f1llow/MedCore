@@ -1,5 +1,5 @@
-import { lazy, Suspense, useSyncExternalStore } from "react";
-import { Activity, Building2, CalendarDays, ClipboardList, LayoutDashboard, LogOut, Settings, Users } from "lucide-react";
+import { lazy, Suspense, useState, useSyncExternalStore } from "react";
+import { Activity, Moon, Sun, HeartPulse, Building2, CalendarDays, ClipboardList, LayoutDashboard, LogOut, Settings, Users } from "lucide-react";
 import { getProfile, type UserProfile } from "./api/auth";
 import { getAccessToken, setAccessToken, subscribeToSession } from "./api/session";
 import Consultations from "./components/Consultations";
@@ -8,6 +8,7 @@ import Login from "./components/Login";
 import MedicalRecords from "./components/MedicalRecords";
 import Patients from "./components/Patients";
 import PatientTimeline from "./components/PatientTimeline";
+import WeekOverview from "./components/WeekOverview";
 import Statistics from "./components/Statistics";
 import { useRequest } from "./useRequest";
 import { demoToken, isDemo } from "./demoMode";
@@ -40,6 +41,8 @@ function logout() {
 }
 
 function Workspace({ profile }: { profile: UserProfile }) {
+  const [dark, setDark] = useState(() => localStorage.getItem("medcore-theme") === "dark");
+  const themeLabel = dark ? "Светлая тема" : "Тёмная тема";
   const hash = useSyncExternalStore(subscribeToLocation, getLocation);
   const [route, query] = hash.split("?", 2);
   const patientRoute = /^#\/patients\/([1-9]\d*)(\/records)?$/.exec(route);
@@ -63,9 +66,9 @@ function Workspace({ profile }: { profile: UserProfile }) {
     ? section.title : showRecords ? "Медицинские записи" : "Карточка пациента";
 
   return (
-    <div className="app">
+    <div className="app" data-theme={dark ? "dark" : "light"}>
       <aside className="sidebar">
-        <a className="brand" href="#/">MedCore</a>
+        <a className="brand" href="#/"><HeartPulse aria-hidden="true" />MedCore</a>
         <nav aria-label="Разделы MedCore">
           {availableSections.map(({ path: target, title, Icon }) => (
             <a key={target} href={target} aria-current={path === target ? "page" : undefined}>
@@ -73,20 +76,33 @@ function Workspace({ profile }: { profile: UserProfile }) {
             </a>
           ))}
         </nav>
+        <a className="account" href="#/settings">
+          <strong>{(profile.full_name || profile.email).slice(0, 1).toUpperCase()}</strong>
+          <span>{profile.full_name || profile.email}</span>
+        </a>
       </aside>
 
       <main className="main">
         {isDemo && <p className="demo-notice">Демо на синтетических данных. Изменения хранятся в этом браузере, ответ ИИ — пример.</p>}
         <header className="workspace-header">
           <h1>{title}</h1>
-          <button type="button" className="workspace-button" onClick={logout}>
-            <LogOut size={18} aria-hidden="true" /> Выйти
-          </button>
+          <div className="section-actions">
+            <button type="button" className="workspace-button" title={themeLabel} aria-label={themeLabel} onClick={() => {
+              localStorage.setItem("medcore-theme", dark ? "light" : "dark");
+              setDark(!dark);
+            }}>
+              {dark ? <Sun size={18} /> : <Moon size={18} />}
+            </button>
+            <button type="button" className="workspace-button" onClick={logout}>
+              <LogOut size={18} aria-hidden="true" /> Выйти
+            </button>
+          </div>
         </header>
 
         {path === "#/" && (
           <>
             <Statistics key="home" />
+            <WeekOverview />
             <nav className="workspace-panel section-actions" aria-label="Быстрые ссылки">
               <a href="#/patients">Список пациентов</a>
               <a href="#/consultations">История консультаций</a>
@@ -104,7 +120,7 @@ function Workspace({ profile }: { profile: UserProfile }) {
           </Suspense>
         )}
         {path === "#/consultations" && <Consultations key={initialPatientId} initialPatientId={initialPatientId} />}
-        {path === "#/statistics" && <Statistics key="statistics" refreshable />}
+        {path === "#/statistics" && <><Statistics key="statistics" refreshable /><WeekOverview /></>}
         {path === "#/settings" && (
           <section className="workspace-panel" aria-label="Профиль">
             <h2>Профиль</h2>

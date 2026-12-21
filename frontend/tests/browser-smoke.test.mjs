@@ -149,6 +149,12 @@ test("Patients, medical records, consultations, statistics, and logout", { timeo
   await t.test("reads live statistics and signs out across tabs", async () => {
     const nav = page.getByRole("navigation", { name: "Разделы MedCore" });
     await nav.getByRole("link", { name: "Статистика" }).click();
+    await page.getByRole("button", { name: "Тёмная тема" }).click();
+    await page.reload();
+    await page.getByRole("button", { name: "Светлая тема" }).click();
+    const overview = page.getByRole("region", { name: "Приёмы по дням" });
+    await overview.getByRole("button", { name: /приёмов 1$/ }).click();
+    await overview.getByRole("link", { name: /Тестовая Бета/ }).waitFor();
     const stats = page.getByRole("region", { name: "Сводка" });
     for (const label of ["Пациенты", "ИИ-консультации", "Медицинские записи"]) {
       await stats.locator(".stat-card").filter({ hasText: label }).getByText("1", { exact: true }).waitFor();
@@ -161,7 +167,7 @@ test("Patients, medical records, consultations, statistics, and logout", { timeo
 
     const otherTab = await context.newPage();
     await otherTab.goto(localAddress + "#/settings");
-    await otherTab.getByText(credentials.email, { exact: true }).waitFor();
+    await otherTab.getByRole("region", { name: "Профиль" }).getByText(credentials.email, { exact: true }).waitFor();
     await page.getByRole("button", { name: "Выйти", exact: true }).click();
     await page.getByRole("button", { name: "Войти", exact: true }).waitFor();
     await otherTab.getByRole("button", { name: "Войти", exact: true }).waitFor();

@@ -47,12 +47,16 @@ function CalendarWeek({ start, patients, initialPatient, shiftWeek }: {
     });
   };
 
-  const openEdit = (entry: Appointment) => {
+  const openEdit = (entry: Appointment, day?: Date) => {
+    const original = new Date(entry.starts_at);
+    const startTime = day ? new Date(day) : original;
+    if (day) startTime.setHours(original.getHours(), original.getMinutes());
+    const endTime = new Date(startTime.getTime() + Date.parse(entry.ends_at) - original.getTime());
     setError("");
     setNotice("");
     setDraft({
       id: entry.id, patient: String(entry.patient_id),
-      starts: localInput(new Date(entry.starts_at)), ends: localInput(new Date(entry.ends_at)),
+      starts: localInput(startTime), ends: localInput(endTime),
       status: entry.status, note: entry.note ?? "",
     });
   };
@@ -146,10 +150,24 @@ function CalendarWeek({ start, patients, initialPatient, shiftWeek }: {
             const nextDay = dateAt(day, 1);
             const entries = result.data.filter((entry) => new Date(entry.starts_at) < nextDay && new Date(entry.ends_at) > day);
             return (
-              <section key={day.toISOString()} className="calendar-day" aria-label={dayFormat.format(day)}>
+              <section key={day.toISOString()} className="calendar-day" aria-label={dayFormat.format(day)}
+                onDragOver={event => {
+                  if (!draft && event.dataTransfer.types.includes("application/x-medcore-visit")) event.preventDefault();
+                }}
+                onDrop={event => {
+                  event.preventDefault();
+                  const id = Number(event.dataTransfer.getData("application/x-medcore-visit"));
+                  const visit = result.data.find(item => item.id === id && item.status === "scheduled");
+                  if (visit && !draft) {
+                    openEdit(visit, day);
+                    requestAnimationFrame(() => document.querySelector(".appointment-form")?.scrollIntoView({ block: "nearest" }));
+                  }
+                }}>
                 <h3>{dayFormat.format(day)}</h3>
                 {entries.map((entry) => (
-                  <article className="calendar-entry" key={entry.id}>
+                  <article className="calendar-entry" key={entry.id}
+                    draggable={!draft && entry.status === "scheduled"}
+                    onDragStart={event => event.dataTransfer.setData("application/x-medcore-visit", String(entry.id))}>
                     <a href={`#/patients/${entry.patient_id}`}>{patients.find(({ id }) => id === entry.patient_id)?.full_name ?? `Пациент №${entry.patient_id}`}</a>
                     <p>{dateFormat.formatRange(new Date(entry.starts_at), new Date(entry.ends_at))}</p>
                     <p>{appointmentLabels[entry.status]}</p>

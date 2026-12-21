@@ -3,11 +3,10 @@
   display: grid;
   gap: 16px;
   padding: clamp(14px, 3vw, 24px);
-  border: 1px solid #e5eaf2;
+  border: 1px solid var(--line);
   border-radius: 15px;
-  background: #fff;
-  color: #1e293b;
-  color-scheme: light;
+  background: var(--paper);
+  color: var(--ink);
   text-align: left;
   font-size: 15px;
 }
@@ -23,7 +22,7 @@
 .patients-heading p,
 .patient-id,
 .patient-mobile-label {
-  color: #526179;
+  color: var(--muted);
   font-size: 13px;
 }
 
@@ -34,10 +33,10 @@
   gap: 6px;
   min-height: 36px;
   padding: 6px 11px;
-  border: 1px solid #d5deeb;
+  border: 1px solid var(--field);
   border-radius: 8px;
-  background: #fff;
-  color: #1e3a65;
+  background: var(--paper);
+  color: var(--ink);
   font: inherit;
   font-size: 14px;
   font-weight: 600;
@@ -45,27 +44,27 @@
 }
 
 .patients button:hover:enabled {
-  background: #eff6ff;
-  border-color: #9ab8e5;
+  background: var(--tint);
+  border-color: var(--field);
 }
 
 .patients .patient-primary {
-  background: #1d4ed8;
-  border-color: #1d4ed8;
-  color: #fff;
+  background: #06766f;
+  border-color: #06766f;
+  color: white;
 }
 
 .patients .patient-primary:hover:enabled {
-  background: #1e40af;
-  border-color: #1e40af;
+  background: #045e58;
+  border-color: #045e58;
 }
 
 .patients .patient-delete {
-  color: #a82525;
+  color: var(--danger);
 }
 
 .patients .patient-delete:hover:enabled {
-  background: #fff1f2;
+  background: var(--warn);
   border-color: #e9a6ac;
 }
 
@@ -75,7 +74,7 @@
 }
 
 .patients :is(button, input, select):focus-visible {
-  outline: 2px solid #2563eb;
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
@@ -85,9 +84,9 @@
   min-width: 0;
   min-height: 42px;
   padding: 8px 10px;
-  border: 1px solid #cbd6e5;
+  border: 1px solid var(--field);
   border-radius: 8px;
-  background: #fff;
+  background: var(--paper);
   color: inherit;
   font: inherit;
 }
@@ -100,7 +99,7 @@
   position: absolute;
   top: 11px;
   left: 12px;
-  color: #526179;
+  color: var(--muted);
   pointer-events: none;
 }
 
@@ -112,9 +111,9 @@
   display: grid;
   gap: 14px;
   padding: 16px;
-  border: 1px solid #dce5f2;
+  border: 1px solid var(--line);
   border-radius: 10px;
-  background: #f7faff;
+  background: var(--canvas);
 }
 
 .patient-fields {
@@ -143,13 +142,13 @@
 }
 
 .patient-error {
-  background: #fff1f2;
-  color: #9f1239;
+  background: var(--warn);
+  color: var(--danger);
 }
 
 .patient-notice {
-  background: #ecfdf3;
-  color: #166534;
+  background: var(--success);
+  color: var(--ok);
 }
 
 .patients [role="status"]:empty {
@@ -161,8 +160,8 @@
 }
 
 .patient-empty {
-  background: #f4f7fb;
-  color: #43536a;
+  background: var(--canvas);
+  color: var(--muted);
 }
 
 .patient-empty button {
@@ -170,7 +169,7 @@
 }
 
 .patients-table {
-  border: 1px solid #e5eaf2;
+  border: 1px solid var(--line);
   border-radius: 10px;
   overflow: hidden;
 }
@@ -187,13 +186,13 @@
 }
 
 .patients-table thead {
-  background: #f2f6fc;
-  color: #43536a;
+  background: var(--tint);
+  color: var(--muted);
   font-size: 13px;
 }
 
 .patients-table tbody tr + tr {
-  border-top: 1px solid #e5eaf2;
+  border-top: 1px solid var(--line);
 }
 
 .patient-id {
@@ -202,7 +201,7 @@
 }
 
 .patient-name {
-  color: #1d4ed8;
+  color: var(--accent);
 }
 
 .patient-mobile-label {
