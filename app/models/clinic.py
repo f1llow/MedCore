@@ -49,6 +49,16 @@ class ClinicPatient(Base):
     birth_date = Column(Date, nullable=True)
 
 
+class PatientAccess(Base):
+    __tablename__ = "patient_access"
+
+    patient_id = Column(Integer, ForeignKey("clinic_patients.id"), primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id"), index=True)
+    email = Column(String(255), nullable=False)
+    token_hash = Column(String(64), unique=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+
+
 class ClinicVisit(Base):
     __tablename__ = "clinic_visits"
     __table_args__ = (
@@ -66,4 +76,5 @@ class ClinicVisit(Base):
     starts_at = Column(DateTime(timezone=True), nullable=False)
     ends_at = Column(DateTime(timezone=True), nullable=False)
     status = Column(String(16), nullable=False)
+    patient_report = Column(String(2000), nullable=True)
     summary = Column(String(1000), nullable=True)

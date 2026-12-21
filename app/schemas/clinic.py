@@ -66,6 +66,7 @@ class VisitUpdate(VisitFields):
 
 
 class VisitComplete(BaseModel):
+    patient_report: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)] | None = None
     summary: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
 
 
@@ -75,6 +76,7 @@ class Visit(VisitFields):
     doctor_name: str
     status: VisitStatus
     summary: str | None = None
+    patient_report: str | None = None
 
 
 class PatientVisitHistory(BaseModel):

@@ -221,7 +221,7 @@ class ApiTests(unittest.TestCase):
         receptionist_credentials, receptionist = self.account()
         doctor_credentials, doctor = self.account()
         second_credentials, second_doctor = self.account()
-        _, outside = self.account()
+        patient_account, outside = self.account()
         created = self.client.post("/clinics/", headers=manager, json={"name": "Тестовая клиника"})
         self.assertEqual(created.status_code, 201)
         self.assertEqual(created.json()["role"], "manager")
@@ -287,7 +287,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.client.get(visits_url, headers=outside, params=params).status_code, 404)
         self.assertEqual([entry["id"] for entry in self.client.get(visits_url, headers=doctor, params=params).json()], [visit_id])
         self.assertEqual([entry["id"] for entry in self.client.get(visits_url, headers=second_doctor, params=params).json()], [second_visit_id])
-        summary = {"summary": "Синтетический итог тестового визита"}
+        summary = {"summary": "Синтетический итог тестового визита", "patient_report": "Для пациента"}
         complete = f"{visits_url}/{visit_id}/complete"
         self.assertEqual(self.client.post(complete, headers=receptionist, json=summary).status_code, 403)
         self.assertEqual(self.client.post(complete, headers=second_doctor, json=summary).status_code, 404)
@@ -325,3 +325,31 @@ class ApiTests(unittest.TestCase):
         workload = {record["id"]: record for record in self.client.get(f"{base}/workload", headers=manager, params=params).json()}
         self.assertEqual(workload[doctor_id]["completed"], 1)
         self.assertEqual(workload[second_id]["cancelled"], 1)
+
+        invite_url = f"{base}/patients/{patient_id}/invite"
+        email = {"email": patient_account["email"]}
+        self.assertEqual(self.client.post(invite_url, headers=doctor, json=email).status_code, 403)
+        token = self.client.post(invite_url, headers=receptionist, json=email).json()["token"]
+        for headers, expected in ((manager, 404), (outside, 204), (outside, 404)):
+            response = self.client.post("/portal/join", headers=headers, json={"token": token})
+            self.assertEqual(response.status_code, expected)
+        self.assertEqual(self.client.post(invite_url, headers=manager, json=email).status_code, 409)
+        cards = self.client.get("/portal/cards", headers=outside).json()
+        self.assertEqual([row["id"] for row in cards], [patient_id])
+        portal = f"/portal/cards/{patient_id}"
+        self.assertEqual(self.client.get(portal, headers=manager).status_code, 404)
+        visits = self.client.get(portal, headers=outside).json()["visits"]
+        self.assertEqual(visits[-1]["patient_report"], "Для пациента")
+        self.assertNotIn("summary", visits[-1])
+        free = self.client.get(f"{portal}/slots", headers=outside, params={"doctor_id": doctor_id}).json()
+        booking = {"doctor_id": doctor_id, "starts_at": free[0]}
+        for expected in (204, 409):
+            self.assertEqual(self.client.post(f"{portal}/visits", headers=outside, json=booking).status_code, expected)
+        visits = self.client.get(portal, headers=outside).json()["visits"]
+        booked = next(row for row in visits if row["status"] == "scheduled")
+        change = f"{portal}/visits/{booked['id']}"
+        self.assertEqual(self.client.delete(change, headers=manager).status_code, 404)
+        booking["starts_at"] = free[1]
+        self.assertEqual(self.client.put(change, headers=outside, json=booking).status_code, 204)
+        self.assertEqual(self.client.delete(change, headers=outside).status_code, 204)
+        self.assertEqual(self.client.delete(change, headers=outside).status_code, 409)

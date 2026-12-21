@@ -76,10 +76,14 @@ def accept_invitation(data: InviteAccept, db: Db, user: CurrentUser):
 @router.get("/{clinic_id}/doctors", response_model=list[ClinicDoctor])
 def list_doctors(db: Db, member: Membership):
     require_role(member, "manager", "receptionist")
+    return active_doctors(db, member.clinic_id)
+
+
+def active_doctors(db: Db, clinic_id: int):
     rows = db.execute(
         select(User.id, func.coalesce(User.full_name, User.email).label("name"))
         .join(ClinicMember, ClinicMember.user_id == User.id)
-        .where(ClinicMember.clinic_id == member.clinic_id, ClinicMember.role == "doctor", User.is_active)
+        .where(ClinicMember.clinic_id == clinic_id, ClinicMember.role == "doctor", User.is_active)
         .order_by("name", User.id)
     ).mappings()
     return [ClinicDoctor.model_validate(row) for row in rows]

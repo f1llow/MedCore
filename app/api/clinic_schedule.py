@@ -31,6 +31,7 @@ def visit_payload(visit: ClinicVisit, patient_name: str, doctor_name: str, inclu
         id=visit.id, patient_id=visit.patient_id, doctor_id=visit.doctor_id,
         patient_name=patient_name, doctor_name=doctor_name, starts_at=visit.starts_at,
         ends_at=visit.ends_at, status=visit.status, summary=visit.summary if include_summary else None,
+        patient_report=visit.patient_report if include_summary else None,
     )
 
 
@@ -171,6 +172,7 @@ def complete_visit(visit_id: int, data: VisitComplete, db: Db, member: Membershi
         raise HTTPException(409, "Завершить можно запланированный приём.")
     visit.status = "completed"
     visit.summary = data.summary
+    visit.patient_report = data.patient_report
     db.commit()
 
 
