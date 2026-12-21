@@ -62,6 +62,7 @@ function HistoryPage({ clinicId, patientId, query, onChange }: {
                 <details>
                   <summary>Итог визита</summary>
                   <p className="analysis-text">{visit.summary}</p>
+                  {visit.patient_report && <p className="analysis-text">Для пациента · {visit.patient_report}</p>}
                 </details>
               )}
             </li>

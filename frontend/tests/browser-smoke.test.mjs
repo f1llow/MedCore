@@ -141,7 +141,10 @@ test("Patients, medical records, consultations, statistics, and logout", { timeo
     await visit.getByRole("button", { name: "Сохранить приём" }).click();
     await visit.getByRole("alert").getByText("На это время уже назначен приём.", { exact: true }).waitFor();
     await visit.getByRole("button", { name: "Отмена" }).click();
-    await monday.getByRole("link", { name: "Тестовая Бета", exact: true }).click();
+    const tuesday = calendar.locator(".calendar-day").nth(1);
+    await monday.locator(".calendar-entry").dragTo(tuesday);
+    await calendar.getByRole("form", { name: "Редактирование приёма" }).getByRole("button", { name: "Сохранить приём" }).click();
+    await tuesday.getByRole("link", { name: "Тестовая Бета", exact: true }).click();
     await timeline.getByLabel("Тип события").selectOption("appointment");
     await timeline.locator("summary").getByText("Приём", { exact: true }).waitFor();
   });
@@ -242,6 +245,11 @@ test("Patients, medical records, consultations, statistics, and logout", { timeo
     await rosterSearch.fill("Другой пациент");
     await receptionist.getByText("Пациенты не найдены.", { exact: true }).waitFor();
     await rosterSearch.fill(" СИНТЕТИЧЕСКИЙ ");
+    const patientMail = "patient-" + randomUUID() + "@example.com";
+    await receptionist.getByText("Доступ к кабинету пациента").click();
+    await receptionist.getByLabel("Email пациента").fill(patientMail);
+    await receptionist.getByRole("button", { name: "Выдать код на сутки" }).click();
+    const patientCode = await receptionist.getByLabel("Код для пациента").inputValue();
     await receptionist.getByRole("link", { name: "Синтетический пациент клиники", exact: true }).click();
     const receptionistCard = receptionist.getByRole("region", { name: "Карта пациента клиники" });
     await receptionistCard.getByRole("heading", { name: "Синтетический пациент клиники" }).waitFor();
@@ -257,6 +265,7 @@ test("Patients, medical records, consultations, statistics, and logout", { timeo
     const completion = doctor.getByRole("form", { name: "Завершение приёма" });
     const privateOutcome = "Синтетический итог врача";
     await completion.getByRole("textbox", { name: "Итог визита" }).fill(privateOutcome);
+    await completion.getByLabel("Заключение для пациента").fill("Открытое заключение");
     await completion.getByRole("button", { name: "Завершить визит" }).click();
     await doctor.getByText(privateOutcome, { exact: true }).waitFor();
     await doctor.getByRole("link", { name: "Синтетический пациент клиники", exact: true }).click();
@@ -274,5 +283,25 @@ test("Patients, medical records, consultations, statistics, and logout", { timeo
     await manager.getByRole("button", { name: "Обновить расписание" }).click();
     await manager.getByRole("region", { name: "Загрузка врачей" }).getByText(/Завершено: 1/).waitFor();
     assert.equal(await manager.getByText(privateOutcome, { exact: true }).count(), 0);
+
+    const patient = await browser.newPage({ viewport: { width: 375, height: 860 } });
+    patient.setDefaultTimeout(7500);
+    await signUp(patient, patientMail, "Пациент");
+    await patient.getByRole("link", { name: "Кабинет пациента" }).click();
+    await patient.getByLabel("Код пациента").fill(patientCode);
+    await patient.getByRole("button", { name: "Подключить карту" }).click();
+    await patient.getByText("Открытое заключение").waitFor();
+    assert.equal(await patient.getByText(privateOutcome).count(), 0);
+    assert.equal(await patient.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+    await patient.getByLabel("Свободное время").selectOption({ index: 1 });
+    await patient.getByRole("button", { name: "Записаться" }).click();
+    await patient.getByText("Вы записаны на приём.").waitFor();
+    await patient.getByRole("button", { name: "Перенести" }).click();
+    await patient.getByLabel("Свободное время").selectOption({ index: 1 });
+    await patient.getByRole("button", { name: "Подтвердить перенос" }).click();
+    await patient.getByText("Приём перенесён.").waitFor();
+    patient.once("dialog", dialog => dialog.accept());
+    await patient.getByRole("button", { name: "Отменить запись" }).click();
+    await patient.getByText("Запись отменена.").waitFor();
   });
 });

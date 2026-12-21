@@ -3,7 +3,7 @@ import {
   addClinicPatient, clinicRoles, createClinic, getClinicRoster, inviteEmployee, joinClinic, listClinics,
   type ClinicInfo, type EmployeeRole, type RegistryPatient,
 } from "../api/clinics";
-import { getErrorMessage } from "../api/client";
+import api, { getErrorMessage } from "../api/client";
 import { useRequest } from "../useRequest";
 import ClinicSchedule from "./ClinicSchedule";
 import ClinicPatientCard from "./ClinicPatientCard";
@@ -53,6 +53,39 @@ function InviteForm({ clinicId }: { clinicId: number }) {
           <label>Код для сотрудника<input readOnly value={invite.token} onFocus={(event) => event.target.select()} /></label>
         </div>
       )}
+    </details>
+  );
+}
+
+function PatientInvite({ clinicId, patientId }: { clinicId: number; patientId: number }) {
+  const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function issue(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const email = new FormData(event.currentTarget).get("email");
+    setBusy(true);
+    setError("");
+    setCode("");
+    try {
+      const response = await api.post<{ token: string }>(`/clinics/${clinicId}/patients/${patientId}/invite`, { email });
+      setCode(response.data.token);
+    } catch (reason) {
+      setError(getErrorMessage(reason, "Не удалось создать код."));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <details>
+      <summary>Доступ к кабинету пациента</summary>
+      <form className="workspace-form entry-actions" onSubmit={issue}>
+        <label>Email пациента<input type="email" name="email" required disabled={busy} onChange={() => setCode("")} /></label>
+        <button className="workspace-button" disabled={busy}>Выдать код на сутки</button>
+        {code && <label>Код для пациента<input value={code} readOnly onFocus={event => event.target.select()} /></label>}
+        {error && <p role="alert">{error}</p>}
+      </form>
     </details>
   );
 }
@@ -112,6 +145,7 @@ function Registry({ clinicId, patients, onAdded }: {
                 <li className="clinic-visit" key={patient.id}>
                   <a href={`#/clinic/${clinicId}/patients/${patient.id}`}>{patient.full_name}</a>
                   <span>ID {patient.id}{patient.birth_date && ` · ${patient.birth_date.split("-").reverse().join(".")}`}</span>
+                  <PatientInvite clinicId={clinicId} patientId={patient.id} />
                 </li>
               ))}
             </ul>

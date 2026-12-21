@@ -693,3 +693,18 @@ body {
   .stat-card dt { font-size: 12px; overflow-wrap: anywhere; }
   .stat-card dd { margin-top: auto; font-size: 24px; }
 }
+
+@media print {
+  body:has(.printing) :is(.sidebar, .workspace-header, .workspace-panel:not(:has(.printing)), button),
+  body:has(.printing) .workspace-panel > .section-actions,
+  body:has(.printing) .history-list > li:not(.printing),
+  body:has(.printing) [role="alert"] { display: none; }
+  body:has(.printing) :is(.app, .main, .workspace-panel, .printing) {
+    display: block;
+    background: white;
+    color: black;
+    padding: 0;
+    border: none;
+    box-shadow: none;
+  }
+}

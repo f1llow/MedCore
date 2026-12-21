@@ -34,6 +34,7 @@ export interface ClinicVisit extends ClinicVisitFields {
   doctor_name: string;
   status: AppointmentStatus;
   summary: string | null;
+  patient_report: string | null;
 }
 
 export interface Workload extends Doctor {
@@ -114,6 +115,6 @@ export async function saveClinicVisit(clinicId: number, fields: ClinicVisitField
   }
 }
 
-export async function completeClinicVisit(clinicId: number, visitId: number, summary: string) {
-  await api.post(`/clinics/${clinicId}/visits/${visitId}/complete`, { summary });
+export async function completeClinicVisit(clinicId: number, visitId: number, summary: string, report: string) {
+  await api.post(`/clinics/${clinicId}/visits/${visitId}/complete`, { summary, patient_report: report.trim() || null });
 }

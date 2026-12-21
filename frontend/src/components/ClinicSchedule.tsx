@@ -39,7 +39,7 @@ function ScheduleWeek({ clinic, roster, week, changeWeek }: {
   const { result, reload } = useRequest(load);
   const [doctorFilter, setDoctorFilter] = useState("");
   const [draft, setDraft] = useState<Booking | null>(null);
-  const [completion, setCompletion] = useState<{ visit: ClinicVisit; summary: string } | null>(null);
+  const [completion, setCompletion] = useState<{ visit: ClinicVisit; summary: string; report: string } | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -106,7 +106,7 @@ function ScheduleWeek({ clinic, roster, week, changeWeek }: {
     setPending(true);
     setError("");
     try {
-      await completeClinicVisit(clinic.id, completion.visit.id, summary);
+      await completeClinicVisit(clinic.id, completion.visit.id, summary, completion.report);
       setNotice("Приём завершён.");
       clearEditor();
       reload();
@@ -188,8 +188,10 @@ function ScheduleWeek({ clinic, roster, week, changeWeek }: {
 
       {completion && (
         <form className="workspace-form appointment-form entry-actions" aria-label="Завершение приёма" onSubmit={complete}>
-          <label>Итог визита<textarea rows={3} value={completion.summary} required maxLength={1000} disabled={pending}
+          <label>Итог визита (только для врача)<textarea rows={3} value={completion.summary} required maxLength={1000} disabled={pending}
             onChange={(event) => setCompletion({ ...completion, summary: event.target.value })} /></label>
+          <label>Заключение для пациента<textarea rows={4} value={completion.report} maxLength={2000} disabled={pending}
+            onChange={(event) => setCompletion({ ...completion, report: event.target.value })} /></label>
           <div className="section-actions">
             <button type="submit" className="workspace-button primary-action" disabled={pending}>Завершить визит</button>
             <button type="button" className="workspace-button" disabled={pending} onClick={clearEditor}>Отмена</button>
@@ -218,6 +220,7 @@ function ScheduleWeek({ clinic, roster, week, changeWeek }: {
                   <p>{visitFormat.formatRange(new Date(visit.starts_at), new Date(visit.ends_at))} · <span>{appointmentLabels[visit.status]}</span></p>
                   {clinic.role !== "doctor" && <p>Врач: {visit.doctor_name}</p>}
                   {visit.summary && <p className="analysis-text">{visit.summary}</p>}
+                  {visit.patient_report && <p className="analysis-text">Для пациента · {visit.patient_report}</p>}
                   {roster && visit.status !== "completed" && (
                     <button className="workspace-button" type="button" disabled={editing} onClick={() => beginBooking(visit)}>Изменить запись</button>
                   )}
@@ -225,7 +228,7 @@ function ScheduleWeek({ clinic, roster, week, changeWeek }: {
                     <button className="workspace-button" type="button" disabled={editing} onClick={() => {
                       setError("");
                       setNotice("");
-                      setCompletion({ visit, summary: "" });
+                      setCompletion({ visit, summary: "", report: "" });
                     }}>Завершить приём</button>
                   )}
                 </li>

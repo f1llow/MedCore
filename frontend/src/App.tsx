@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState, useSyncExternalStore } from "react";
-import { Activity, Moon, Sun, HeartPulse, Building2, CalendarDays, ClipboardList, LayoutDashboard, LogOut, Settings, Users } from "lucide-react";
+import { Activity, Contact, Moon, Sun, HeartPulse, Building2, CalendarDays, ClipboardList, LayoutDashboard, LogOut, Settings, Users } from "lucide-react";
 import { getProfile, type UserProfile } from "./api/auth";
 import { getAccessToken, setAccessToken, subscribeToSession } from "./api/session";
 import Consultations from "./components/Consultations";
@@ -16,16 +16,19 @@ import "./App.css";
 
 const ClinicWorkspace = import.meta.env.MODE === "demo" ? null : lazy(() => import("./components/ClinicWorkspace"));
 
+const Portal = import.meta.env.MODE === "demo" ? null : lazy(() => import("./components/Portal"));
+
 const sections = [
   { path: "#/", title: "Главная", Icon: LayoutDashboard },
   { path: "#/patients", title: "Пациенты", Icon: Users },
   { path: "#/clinic", title: "Клиника", Icon: Building2 },
+  { path: "#/portal", title: "Кабинет пациента", Icon: Contact },
   { path: "#/appointments", title: "Приёмы", Icon: CalendarDays },
   { path: "#/consultations", title: "Консультации", Icon: ClipboardList },
   { path: "#/statistics", title: "Статистика", Icon: Activity },
   { path: "#/settings", title: "Настройки", Icon: Settings },
 ] as const;
-const availableSections = import.meta.env.MODE === "demo" ? sections.filter(({ path }) => path !== "#/clinic") : sections;
+const availableSections = import.meta.env.MODE === "demo" ? sections.filter(({ path }) => path !== "#/clinic" && path !== "#/portal") : sections;
 
 function subscribeToLocation(callback: () => void) {
   window.addEventListener("hashchange", callback);
@@ -114,6 +117,9 @@ function Workspace({ profile }: { profile: UserProfile }) {
           ? <MedicalRecords key={patientId} patientId={patientId} />
           : <PatientTimeline key={patientId} patientId={patientId} />)}
         {path === "#/appointments" && <Appointments key={initialPatientId} initialPatientId={initialPatientId} />}
+        {Portal && path === "#/portal" && (
+          <Suspense fallback={<p role="status">Загрузка кабинета…</p>}><Portal /></Suspense>
+        )}
         {ClinicWorkspace && path === "#/clinic" && (
           <Suspense fallback={<p role="status">Загрузка рабочего пространства…</p>}>
             <ClinicWorkspace initialClinicId={initialClinicId} patient={clinicPatient} />
