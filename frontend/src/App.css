@@ -708,3 +708,16 @@ body {
     box-shadow: none;
   }
 }
+
+#reminders {
+  inset: 96px 24px auto auto;
+  width: min(360px, calc(100vw - 48px));
+  max-height: 65dvh;
+  overflow: auto;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  box-shadow: 0 16px 48px #132f4124;
+}
+#reminders > p { color: var(--muted); margin-bottom: 12px; }
+#reminders li { padding-block: 10px; }
+#reminders li p { margin: 0; }

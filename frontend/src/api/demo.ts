@@ -1,4 +1,5 @@
 import { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from "axios";
+import { dateAt, mondayOf } from "../calendarDates";
 import { demoToken } from "../demoMode";
 import type { Appointment, AppointmentFields } from "./appointments";
 import type { MedicalRecord, RecordFields } from "./medicalRecords";
@@ -41,12 +42,26 @@ function demoData(): DemoData {
   }
 
   const today = new Date();
-  const slot = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 11);
-  const end = new Date(slot.getTime() + 30 * 60_000);
+  const monday = mondayOf(today);
+  const appointments: Appointment[] = [];
+  for (const [day, count] of [2, 3, 1, 3, 2, 1, 1, 2].entries()) {
+    for (let index = 0; index < count; index++) {
+      const start = dateAt(monday, day, 10 + index * 2);
+      const end = new Date(start.getTime() + 30 * 60_000);
+      appointments.push({
+        id: 6 + appointments.length,
+        patient_id: 1 + (day + index) % 3,
+        starts_at: start.toISOString(),
+        ends_at: end.toISOString(),
+        status: end < today ? "completed" : "scheduled",
+        note: "Демонстрационный визит",
+      });
+    }
+  }
   const now = today.toISOString();
   const yesterday = new Date(today.getTime() - 24 * 60 * 60_000).toISOString();
   const data: DemoData = {
-    nextId: 10,
+    nextId: 6 + appointments.length,
     patients: [
       { id: 1, full_name: "Анна Волкова", birth_date: "1994-04-17", gender: "female", created_at: yesterday },
       { id: 2, full_name: "Михаил Лебедев", birth_date: "1987-09-04", gender: "male", created_at: yesterday },
@@ -58,9 +73,7 @@ function demoData(): DemoData {
     consultations: [
       { id: 5, patient_id: 1, symptoms: "Синтетический пример жалобы.", analysis, created_at: now },
     ],
-    appointments: [
-      { id: 6, patient_id: 1, starts_at: slot.toISOString(), ends_at: end.toISOString(), status: "scheduled", note: "Демонстрационный визит" },
-    ],
+    appointments,
   };
   localStorage.setItem(storageKey, JSON.stringify(data));
   return data;

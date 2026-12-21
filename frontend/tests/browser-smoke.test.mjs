@@ -155,6 +155,9 @@ test("Patients, medical records, consultations, statistics, and logout", { timeo
     await page.getByRole("button", { name: "Тёмная тема" }).click();
     await page.reload();
     await page.getByRole("button", { name: "Светлая тема" }).click();
+    await page.getByRole("button", { name: "Напоминания" }).click();
+    await page.getByRole("heading", { name: "Ближайшие приёмы" }).waitFor();
+    await page.keyboard.press("Escape");
     const overview = page.getByRole("region", { name: "Приёмы по дням" });
     await overview.getByRole("button", { name: /приёмов 1$/ }).click();
     await overview.getByRole("link", { name: /Тестовая Бета/ }).waitFor();

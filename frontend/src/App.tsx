@@ -8,6 +8,7 @@ import Login from "./components/Login";
 import MedicalRecords from "./components/MedicalRecords";
 import Patients from "./components/Patients";
 import PatientTimeline from "./components/PatientTimeline";
+import Reminders from "./components/Reminders";
 import WeekOverview from "./components/WeekOverview";
 import Statistics from "./components/Statistics";
 import { useRequest } from "./useRequest";
@@ -90,6 +91,7 @@ function Workspace({ profile }: { profile: UserProfile }) {
         <header className="workspace-header">
           <h1>{title}</h1>
           <div className="section-actions">
+            <Reminders />
             <button type="button" className="workspace-button" title={themeLabel} aria-label={themeLabel} onClick={() => {
               localStorage.setItem("medcore-theme", dark ? "light" : "dark");
               setDark(!dark);
