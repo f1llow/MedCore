@@ -1,6 +1,6 @@
 from sqlalchemy import (
     CheckConstraint, Column, Date, DateTime, ForeignKey, ForeignKeyConstraint, Index,
-    Integer, String, UniqueConstraint,
+    Integer, String, UniqueConstraint, func,
 )
 
 from app.database.connection import Base
@@ -23,6 +23,18 @@ class ClinicMember(Base):
     clinic_id = Column(Integer, ForeignKey("clinics.id"), primary_key=True)
     user_id = Column(Integer, ForeignKey("users.id"), primary_key=True)
     role = Column(String(16), nullable=False)
+
+
+class ClinicEvent(Base):
+    __tablename__ = "clinic_events"
+    __table_args__ = (Index("ix_clinic_events_recent", "clinic_id", "id"),)
+
+    id = Column(Integer, primary_key=True)
+    clinic_id = Column(Integer, ForeignKey("clinics.id"), nullable=False)
+    actor_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    action = Column(String(100), nullable=False)
+    object_id = Column(Integer)
+    created_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
 
 
 class ClinicInvitation(Base):

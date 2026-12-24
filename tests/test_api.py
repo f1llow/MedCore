@@ -326,6 +326,17 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(workload[doctor_id]["completed"], 1)
         self.assertEqual(workload[second_id]["cancelled"], 1)
 
+        events_url = f"{base}/events"
+        self.assertEqual(self.client.get(events_url, headers=receptionist).status_code, 403)
+        self.assertEqual(self.client.get(events_url, headers=outside).status_code, 404)
+        events = self.client.get(events_url, headers=manager).json()["events"]
+        self.assertEqual(events[0]["action"], "Отмена записи")
+        completed = next(event for event in events if event["action"] == "Завершение приёма")
+        self.assertEqual((completed["actor_id"], completed["object_id"]), (doctor_id, visit_id))
+        self.assertNotIn(summary["summary"], str(events))
+        earlier = self.client.get(events_url, headers=manager, params={"before": completed["id"]})
+        self.assertTrue(all(event["id"] < completed["id"] for event in earlier.json()["events"]))
+
         invite_url = f"{base}/patients/{patient_id}/invite"
         email = {"email": patient_account["email"]}
         self.assertEqual(self.client.post(invite_url, headers=doctor, json=email).status_code, 403)

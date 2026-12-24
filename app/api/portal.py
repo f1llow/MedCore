@@ -8,7 +8,7 @@ from sqlalchemy import func, or_, select
 
 from app.api.clinic_schedule import lock_schedule
 from app.api.clinics import active_doctors
-from app.core.clinic_access import CurrentUser, Db, Membership, require_role
+from app.core.clinic_access import CurrentUser, Db, Membership, log_event, require_role
 from app.models import Clinic, ClinicPatient, ClinicVisit, User
 from app.models.clinic import PatientAccess
 from app.schemas.clinic import InviteAccept, InviteResponse
@@ -47,6 +47,7 @@ def invite_patient(patient_id: int, data: PatientInvite, db: Db, member: Members
     access.email = str(data.email).casefold()
     access.token_hash = sha256(token.encode()).hexdigest()
     access.expires_at = expires
+    log_event(db, member, "Выдача кода для карты", patient.id)
     db.commit()
     return InviteResponse(token=token, expires_at=expires)
 

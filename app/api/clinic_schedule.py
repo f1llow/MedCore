@@ -5,7 +5,7 @@ from pydantic import AwareDatetime
 from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
-from app.core.clinic_access import Db, Membership, require_role
+from app.core.clinic_access import Db, Membership, log_event, require_role
 from app.models import Clinic, ClinicMember, ClinicPatient, ClinicVisit, User
 from app.schemas.clinic import (
     DoctorWorkload, PatientVisitHistory, RegistryPatient, Visit, VisitComplete,
@@ -148,6 +148,8 @@ def save_visit(db: Session, member: ClinicMember, fields: VisitFields, visit_id:
             setattr(visit, key, value)
         visit.status = new_status
     db.flush()
+    action = "Создание записи" if existing is None else "Изменение записи"
+    log_event(db, member, "Отмена записи" if new_status == "cancelled" else action, visit.id)
     result = visit_payload(visit, patient.full_name, doctor.full_name or doctor.email, False)
     db.commit()
     return result
@@ -173,6 +175,7 @@ def complete_visit(visit_id: int, data: VisitComplete, db: Db, member: Membershi
     visit.status = "completed"
     visit.summary = data.summary
     visit.patient_report = data.patient_report
+    log_event(db, member, "Завершение приёма", visit.id)
     db.commit()
 
 
