@@ -752,3 +752,18 @@ body {
 .document-library small { color: var(--muted); }
 .document-preview { padding: 16px; background: var(--canvas); border-radius: 12px; }
 .document-preview .analysis-text { margin-top: 12px; max-height: 45vh; overflow: auto; }
+
+.document-chat { border-top: 1px solid var(--line); padding-top: 16px; }
+.document-chat h3 { margin-right: auto; }
+.document-chat small { display: block; margin-top: 8px; }
+.document-thread { max-height: 52vh; overflow: auto; }
+.document-thread article { padding: 12px 4px; }
+.document-question {
+  margin: 0 0 12px auto;
+  border-radius: 14px 14px 2px 14px;
+  width: fit-content;
+  max-width: 90%;
+  padding: 10px 14px;
+  background: var(--tint);
+  white-space: pre-wrap;
+}

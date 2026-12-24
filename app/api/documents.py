@@ -5,14 +5,17 @@ from hashlib import sha256
 from pathlib import Path
 from urllib.parse import quote
 
+import requests
 from fastapi import APIRouter, HTTPException, Response, UploadFile
-from sqlalchemy import func, select, text
+from sqlalchemy import delete, func, select, text
 from pydantic import BaseModel, Field
 from sqlalchemy.dialects.postgresql import insert
 
+from app.agents.document_chat import answer_question
 from app.api.clinic_schedule import assigned_patient
 from app.core.clinic_access import CurrentUser, Db
-from app.models import ClinicMember, ClinicPatient, Document, DocumentPage
+from app.models import ClinicMember, ClinicPatient, Document, DocumentPage, User
+from app.models.document import DocumentTurn
 from app.models.clinic import PatientAccess
 
 
@@ -121,8 +124,10 @@ def retrieve(db: Db, patient_id: int, query: str, limit: int):
             FROM unnest(tsvector_to_array(to_tsvector('russian', :phrase))) AS term
         )
         SELECT d.id AS document_id, d.name, p.number,
-               ts_headline('russian', p.content, terms.query,
-                  'MaxWords=85, MinWords=25, MaxFragments=2, StartSel=«, StopSel=»') AS excerpt
+               CASE WHEN length(p.content) <= 1200 THEN p.content
+                    ELSE ts_headline('russian', p.content, terms.query,
+                      'MaxWords=85, MinWords=25, ShortWord=0, MaxFragments=2, StartSel=«, StopSel=»')
+               END AS excerpt
         FROM document_pages p
         JOIN documents d ON d.id = p.document_id
         CROSS JOIN terms
@@ -138,3 +143,61 @@ def retrieve(db: Db, patient_id: int, query: str, limit: int):
 def search(patient_id: int, data: SearchRequest, db: Db, user: CurrentUser):
     check_access(db, user.id, patient_id)
     return retrieve(db, patient_id, data.query, 20)
+
+
+def conversation(db: Db, user_id: int, patient_id: int, limit: int):
+    rows = db.execute(select(
+        DocumentTurn.id, DocumentTurn.question, DocumentTurn.answer, DocumentTurn.sources,
+    ).where(
+        DocumentTurn.user_id == user_id, DocumentTurn.patient_id == patient_id,
+    ).order_by(DocumentTurn.id.desc()).limit(limit)).mappings().all()
+    return [dict(row) for row in reversed(rows)]
+
+
+@router.get("/chat")
+def messages(patient_id: int, db: Db, user: CurrentUser):
+    check_access(db, user.id, patient_id)
+    return conversation(db, user.id, patient_id, 20)
+
+
+@router.delete("/chat", status_code=204)
+def clear_chat(patient_id: int, db: Db, user: CurrentUser):
+    check_access(db, user.id, patient_id)
+    db.execute(select(User.id).where(User.id == user.id).with_for_update())
+    db.execute(delete(DocumentTurn).where(
+        DocumentTurn.user_id == user.id, DocumentTurn.patient_id == patient_id,
+    ))
+    db.commit()
+
+
+@router.post("/chat")
+def ask(patient_id: int, data: SearchRequest, db: Db, user: CurrentUser):
+    user_id = user.id
+    check_access(db, user_id, patient_id)
+    question = data.query.strip()
+    if not question:
+        raise HTTPException(422, "Введите вопрос.")
+    history = conversation(db, user_id, patient_id, 3)
+    sources = retrieve(db, patient_id, question, 4)
+    followup = question.casefold().startswith(("а ", "и ", "там ", "когда", "где", "уточни", "повтори", "что ещё"))
+    if not sources and history and followup:
+        sources = history[-1]["sources"]
+    if not sources:
+        raise HTTPException(422, "Совпадений нет. Уточните вопрос словами из документа.")
+    db.rollback()
+    try:
+        answer = answer_question(question, history, sources)
+    except (requests.RequestException, ValueError):
+        raise HTTPException(502, "Ollama не ответила. Повторите вопрос или воспользуйтесь поиском.")
+
+    # Reject a stale response if a concurrent request changed or cleared this user's chat.
+    db.execute(select(User.id).where(User.id == user_id).with_for_update())
+    check_access(db, user_id, patient_id)
+    if conversation(db, user_id, patient_id, 1) != history[-1:]:
+        raise HTTPException(409, "Переписка изменилась. Обновите историю и повторите вопрос.")
+    turn = DocumentTurn(patient_id=patient_id, user_id=user_id, question=question, answer=answer, sources=sources)
+    db.add(turn)
+    db.flush()
+    result = {"id": turn.id, "question": question, "answer": answer, "sources": sources}
+    db.commit()
+    return result

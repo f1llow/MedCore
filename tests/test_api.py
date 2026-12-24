@@ -462,6 +462,24 @@ class ApiTests(unittest.TestCase):
         self.assertIn("307", matches[0]["excerpt"])
         self.assertEqual(self.client.post(search, headers=manager, json={"query": "307"}).status_code, 404)
         self.assertEqual(self.client.post(search, headers=outside, json={"query": "архив"}).json(), [])
+        chat = f"{docs}/chat"
+        question = {"query": "В каком кабинете встреча?"}
+        with patch("app.agents.document_chat.call_ollama", return_value="В кабинете 307 [1].") as model:
+            self.assertEqual(self.client.post(chat, headers=receptionist, json=question).status_code, 404)
+            self.assertEqual(self.client.post(chat, headers=outside, json={"query": "архив"}).status_code, 422)
+            model.assert_not_called()
+            reply = self.client.post(chat, headers=outside, json=question).json()
+            self.assertEqual(reply["sources"][0]["document_id"], document_id)
+            self.assertIn("307", model.call_args.args[0][-1]["content"])
+            self.assertEqual(self.client.get(chat, headers=doctor).json(), [])
+            followup = self.client.post(chat, headers=outside, json={"query": "А когда?"})
+            self.assertEqual(followup.status_code, 200)
+            self.assertIn(question["query"], model.call_args.args[0][-1]["content"])
+        with patch("app.agents.document_chat.call_ollama", side_effect=requests.Timeout):
+            self.assertEqual(self.client.post(chat, headers=outside, json=question).status_code, 502)
+        self.assertEqual(len(self.client.get(chat, headers=outside).json()), 2)
+        self.assertEqual(self.client.delete(chat, headers=outside).status_code, 204)
+        self.assertEqual(self.client.get(chat, headers=outside).json(), [])
         page = f"{docs}/{document_id}/pages/1"
         self.assertEqual(self.client.get(page, headers=doctor).json()["text"], raw.decode())
         self.assertEqual(self.client.get(page, headers=manager).status_code, 404)

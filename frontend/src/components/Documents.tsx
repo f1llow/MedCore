@@ -1,5 +1,5 @@
-import { useCallback, useState, type FormEvent } from "react";
-import { Download, Files, Search } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Download, Files, Search, Send } from "lucide-react";
 import api, { getErrorMessage } from "../api/client";
 import { useRequest } from "../useRequest";
 
@@ -17,10 +17,95 @@ function PageText({ path, page }: { path: string; page: Selection }) {
   return <p className="analysis-text">{result.data.text || "Текст на этой странице не найден."}</p>;
 }
 
+interface Turn {
+  id: number;
+  question: string;
+  answer: string;
+  sources: Source[];
+}
+
+function DocumentChat({ path, openSource }: { path: string; openSource: (source: Source) => void }) {
+  const load = useCallback(async (signal: AbortSignal) => (await api.get<Turn[]>(path, { signal })).data, [path]);
+  const { result, reload } = useRequest(load);
+  const [question, setQuestion] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const thread = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (thread.current) thread.current.scrollTop = thread.current.scrollHeight;
+  }, [result]);
+
+  async function update(clear: boolean) {
+    if (busy || (!clear && !question.trim())) return;
+    if (clear && !window.confirm("Удалить всю вашу переписку по этой карте?")) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (clear) await api.delete(path);
+      else await api.post(path, { query: question.trim() });
+      setQuestion("");
+      reload();
+    } catch (reason) {
+      setError(getErrorMessage(reason, "Не удалось обновить переписку."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section aria-label="Чат по документам" className="document-chat">
+      <div className="section-actions">
+        <h3>Чат по документам</h3>
+        <button className="workspace-button" disabled={busy} onClick={reload}>Обновить историю</button>
+        {result.status === "success" && result.data.length > 0 &&
+          <button className="workspace-button destructive-action" disabled={busy} onClick={() => update(true)}>Очистить чат</button>}
+      </div>
+      <small>Личная переписка по этой карте. Сверяйте ответы ИИ с указанными страницами.</small>
+      {result.status === "loading" && <p role="status">Загрузка переписки…</p>}
+      {result.status === "error" && <p role="alert">Не удалось загрузить переписку.</p>}
+      {result.status === "success" && (
+        <div className="document-thread" role="log" ref={thread}>
+          {result.data.map(turn => (
+            <article key={turn.id}>
+              <p className="document-question">{turn.question}</p>
+              <p className="analysis-text">{turn.answer}</p>
+              <div className="section-actions entry-actions">
+                {turn.sources.map((source, index) => (
+                  <button key={index} className="workspace-button" onClick={() => openSource(source)}>
+                    [{index + 1}] {source.name} · Стр. {source.number}
+                  </button>
+                ))}
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+      <form className="workspace-form entry-actions" onSubmit={event => {
+        event.preventDefault();
+        update(false);
+      }}>
+        <label>Вопрос по документам
+          <textarea rows={2} required maxLength={500} disabled={busy} value={question}
+            onChange={event => setQuestion(event.target.value)} placeholder="Например, когда назначена повторная встреча?" />
+        </label>
+        <button className="workspace-button primary-action" disabled={busy || !question.trim() || result.status !== "success"}>
+          <Send size={16} /> {busy ? "Подождите…" : "Задать вопрос"}
+        </button>
+        {error && <p role="alert" className="workspace-error">{error}</p>}
+      </form>
+    </section>
+  );
+}
+
 function Library({ path }: { path: string }) {
   const load = useCallback(async (signal: AbortSignal) => (await api.get<FileInfo[]>(path, { signal })).data, [path]);
   const { result, reload } = useRequest(load);
   const [page, setPage] = useState<Selection>();
+  const preview = useRef<HTMLElement>(null);
+  function openSource(source: Source) {
+    setPage({ id: source.document_id, number: source.number, name: source.name });
+    requestAnimationFrame(() => preview.current?.scrollIntoView({ block: "nearest" }));
+  }
   const [matches, setMatches] = useState<Source[]>();
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -114,14 +199,15 @@ function Library({ path }: { path: string }) {
           {matches?.length === 0 && <p>Совпадений нет.</p>}
           {matches?.map(source => (
             <div key={source.document_id + "-" + source.number}>
-              <button className="workspace-button" onClick={() => setPage({ ...source, id: source.document_id })}>
+              <button className="workspace-button" onClick={() => openSource(source)}>
                 {source.name} · Стр. {source.number}
               </button>
               <p>{source.excerpt}</p>
             </div>
           ))}
+          <DocumentChat path={path + "/chat"} openSource={openSource} />
           {page && selected && (
-            <section className="document-preview" aria-label="Текст документа">
+            <section ref={preview} className="document-preview" aria-label="Текст документа">
               <div className="section-actions">
                 <h3>{page.name} · Стр. {page.number} из {selected.pages}</h3>
                 {page.number > 1 && <button className="workspace-button" onClick={() => setPage({ ...page, number: page.number - 1 })}>Назад</button>}

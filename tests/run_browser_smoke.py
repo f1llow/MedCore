@@ -52,6 +52,7 @@ if __name__ == "__main__":
         isolated_api_database(),
         patch("app.agents.medical_agent.call_ollama", return_value=ANALYSIS) as ollama,
         patch("app.api.clinic_schedule.call_ollama", return_value="Открытое заключение") as editor,
+        patch("app.agents.document_chat.call_ollama", return_value="Кабинет 307 [1].") as chat,
         patch.object(settings, "N8N_WEBHOOK_URL", None),
         patch.object(settings, "N8N_WEBHOOK_SECRET", None),
         patch("app.api.agent.requests.post", side_effect=AssertionError("External POST in browser test")),
@@ -60,5 +61,7 @@ if __name__ == "__main__":
         if exit_code == 0:
             ollama.assert_called_once()
             editor.assert_called_once()
+            chat.assert_called_once()
+            assert "307" in chat.call_args.args[0][1]["content"]
             assert editor.call_args.args[0][1]["content"] == "Исходный текст"
     raise SystemExit(exit_code)
