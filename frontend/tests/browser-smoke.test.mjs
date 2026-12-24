@@ -287,6 +287,10 @@ test("Patients, medical records, consultations, statistics, and logout", { timeo
     await manager.getByRole("region", { name: "Загрузка врачей" }).getByText(/Завершено: 1/).waitFor();
     assert.equal(await manager.getByText(privateOutcome, { exact: true }).count(), 0);
 
+    await manager.getByText("Журнал действий сотрудников", { exact: true }).click();
+    await manager.getByText(/^Завершение приёма №/).waitFor();
+    assert.equal(await manager.getByText(privateOutcome, { exact: true }).count(), 0);
+
     const patient = await browser.newPage({ viewport: { width: 375, height: 860 } });
     patient.setDefaultTimeout(7500);
     await signUp(patient, patientMail, "Пациент");

@@ -1,5 +1,8 @@
 alembic==1.20.1
 celery[redis]==5.7.0
+cryptography==51.0.1
+PyOTP==2.12.5
+qrcode[png]==8.3.1
 fastapi==0.165.0
 psycopg[binary]==3.3.9
 pwdlib[argon2]==0.4.2

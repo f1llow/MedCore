@@ -22,7 +22,7 @@ def verify_password(password: str, hashed_password: str) -> bool:
 
 def create_access_token(
     subject: str,
-    expires_minutes: int = 30
+    expires_minutes: int = 30, *, version: int = 0
 ) -> str:
     expire = datetime.now(timezone.utc) + timedelta(
         minutes=expires_minutes
@@ -30,6 +30,7 @@ def create_access_token(
 
     payload = {
         "sub": subject,
+        "ver": version,
         "exp": expire,
         "type": "access"
     }

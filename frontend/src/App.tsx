@@ -8,6 +8,7 @@ import Login from "./components/Login";
 import MedicalRecords from "./components/MedicalRecords";
 import Patients from "./components/Patients";
 import PatientTimeline from "./components/PatientTimeline";
+import TwoFactor from "./components/TwoFactor";
 import Reminders from "./components/Reminders";
 import WeekOverview from "./components/WeekOverview";
 import Statistics from "./components/Statistics";
@@ -136,6 +137,7 @@ function Workspace({ profile }: { profile: UserProfile }) {
               {profile.full_name && <div><dt>Имя</dt><dd>{profile.full_name}</dd></div>}
               <div><dt>Email</dt><dd>{profile.email}</dd></div>
             </dl>
+            {!isDemo && <TwoFactor enabled={profile.two_factor} />}
             {import.meta.env.MODE === "demo" && (
               <button type="button" className="workspace-button entry-actions" onClick={async () => {
                 const { resetDemoData } = await import("./api/demo");

@@ -1,10 +1,11 @@
 import unittest
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from threading import Barrier
 from unittest.mock import patch
 from uuid import uuid4
 
+import pyotp
 import requests
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
@@ -50,6 +51,43 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(
             self.client.get("/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code, 401
         )
+
+    def test_second_factor_and_recovery(self):
+        credentials, headers = self.account()
+        setup = "/auth/two-factor/setup"
+        change = "/auth/two-factor/change"
+        password = {"password": credentials["password"]}
+        self.assertEqual(self.client.post(setup, headers=headers, json={"password": "wrong"}).status_code, 403)
+        data = self.client.post(setup, headers=headers, json=password).json()
+        self.assertTrue(data["qr"].startswith("iVBOR"))
+        otp = pyotp.TOTP(data["secret"])
+        now = datetime.now(UTC)
+        fields = {**password, "ticket": data["ticket"], "code": otp.at(now)}
+        with patch("app.core.two_factor.datetime") as clock:
+            clock.now.return_value = now
+            enabled = self.client.post(change, headers=headers, json=fields)
+            self.assertEqual(enabled.status_code, 200)
+            self.assertEqual(self.client.get("/auth/me", headers=headers).status_code, 401)
+            self.assertEqual(self.client.post("/auth/login", json=credentials).status_code, 403)
+            replay = self.client.post("/auth/login", json={**credentials, "code": fields["code"]})
+            self.assertEqual(replay.status_code, 403)
+            for _ in range(4):
+                invalid = self.client.post("/auth/login", json={**credentials, "code": "invalid"})
+                self.assertEqual(invalid.status_code, 403)
+            blocked = self.client.post("/auth/login", json={**credentials, "code": data["recovery"]})
+            self.assertEqual(blocked.status_code, 429)
+            later = now + timedelta(seconds=90)
+            clock.now.return_value = later
+            login = self.client.post("/auth/login", json={**credentials, "code": otp.at(later)})
+        self.assertEqual(login.status_code, 200)
+        active = {"Authorization": "Bearer " + login.json()["access_token"]}
+        self.assertTrue(self.client.get("/auth/me", headers=active).json()["two_factor"])
+        recovery = self.client.post("/auth/login", json={**credentials, "code": data["recovery"]})
+        self.assertEqual(recovery.status_code, 200)
+        self.assertEqual(self.client.get("/auth/me", headers=active).status_code, 401)
+        restored = {"Authorization": "Bearer " + recovery.json()["access_token"]}
+        self.assertFalse(self.client.get("/auth/me", headers=restored).json()["two_factor"])
+        self.assertEqual(self.client.post(change, headers=restored, json=fields).status_code, 409)
 
     def test_patient_records_and_statistics_are_account_scoped(self):
         _, owner = self.account()

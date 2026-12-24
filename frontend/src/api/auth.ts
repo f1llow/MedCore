@@ -10,6 +10,7 @@ interface LoginResponse {
 export interface UserProfile {
   email: string;
   full_name: string | null;
+  two_factor: boolean;
 }
 
 export async function register(email: string, password: string, fullName: string): Promise<void> {
@@ -18,11 +19,13 @@ export async function register(email: string, password: string, fullName: string
 
 export const login = async (
   email: string,
-  password: string
+  password: string,
+  code?: string
 ): Promise<LoginResponse> => {
   const response = await api.post<LoginResponse>("/auth/login", {
     email,
     password,
+    code,
   });
 
   setAccessToken(response.data.access_token);

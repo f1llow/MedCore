@@ -40,7 +40,7 @@ def get_current_user(
 
     user = db.query(User).filter(User.id == user_id).first()
 
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or payload.get("ver", 0) != user.session_version:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Пользователь не найден или заблокирован"

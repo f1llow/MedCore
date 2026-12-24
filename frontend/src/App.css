@@ -721,3 +721,14 @@ body {
 #reminders > p { color: var(--muted); margin-bottom: 12px; }
 #reminders li { padding-block: 10px; }
 #reminders li p { margin: 0; }
+
+.factor {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  max-width: 480px;
+  overflow-wrap: anywhere;
+}
+.factor img { max-width: 100%; }
+.factor summary { cursor: pointer; }
+.factor form { grid-template-columns: minmax(0, 1fr); }

@@ -12,5 +12,6 @@ class UserResponse(BaseModel):
     email: EmailStr
     full_name: str | None
     is_active: bool
+    two_factor: bool
 
     model_config = ConfigDict(from_attributes=True)
