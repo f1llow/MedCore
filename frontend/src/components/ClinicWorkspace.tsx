@@ -5,6 +5,7 @@ import {
 } from "../api/clinics";
 import api, { getErrorMessage } from "../api/client";
 import { useRequest } from "../useRequest";
+import Billing from "./Billing";
 import ClinicEvents from "./ClinicEvents";
 import ClinicSchedule from "./ClinicSchedule";
 import ClinicPatientCard from "./ClinicPatientCard";
@@ -172,6 +173,7 @@ function StaffWorkspace({ clinic }: { clinic: ClinicInfo }) {
     <>
       {clinic.role === "manager" && <InviteForm clinicId={clinic.id} />}
       {clinic.role === "manager" && <ClinicEvents clinicId={clinic.id} />}
+      <Billing clinicId={clinic.id} />
       <Registry clinicId={clinic.id} patients={result.data.patients} onAdded={reload} />
       <div className="section-actions clinic-roster-refresh">
         <span>Врачей в клинике: {result.data.doctors.length}</span>

@@ -10,7 +10,7 @@ from app.api.clinic_schedule import lock_schedule
 from app.api.clinics import active_doctors
 from app.core.clinic_access import CurrentUser, Db, Membership, log_event, require_role
 from app.models import Clinic, ClinicPatient, ClinicVisit, User
-from app.models.clinic import PatientAccess
+from app.models.clinic import Invoice, PatientAccess
 from app.schemas.clinic import InviteAccept, InviteResponse
 
 
@@ -113,7 +113,10 @@ def card(patient_id: int, db: Db, user: CurrentUser):
     visits = db.execute(select(
         ClinicVisit.id, ClinicVisit.starts_at, ClinicVisit.ends_at, ClinicVisit.status,
         ClinicVisit.patient_report, func.coalesce(User.full_name, User.email).label("doctor"),
-    ).join(User, User.id == ClinicVisit.doctor_id).where(
+        Invoice.id.label("invoice_id"), Invoice.amount, Invoice.service_name, Invoice.paid_at,
+    ).select_from(ClinicVisit).join(User, User.id == ClinicVisit.doctor_id).outerjoin(
+        Invoice, Invoice.visit_id == ClinicVisit.id,
+    ).where(
         ClinicVisit.patient_id == patient.id, ClinicVisit.clinic_id == patient.clinic_id,
     ).order_by(ClinicVisit.starts_at.desc(), ClinicVisit.id.desc())).mappings().all()
     return {"visits": visits, "doctors": active_doctors(db, patient.clinic_id)}

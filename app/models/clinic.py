@@ -90,3 +90,28 @@ class ClinicVisit(Base):
     status = Column(String(16), nullable=False)
     patient_report = Column(String(2000), nullable=True)
     summary = Column(String(1000), nullable=True)
+
+
+class ClinicService(Base):
+    __tablename__ = "clinic_services"
+    __table_args__ = (
+        UniqueConstraint("clinic_id", "name", name="clinic_service_name"),
+        CheckConstraint("price > 0", name="service_positive_price"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    clinic_id = Column(Integer, ForeignKey("clinics.id"), nullable=False)
+    name = Column(String(120), nullable=False)
+    price = Column(Integer, nullable=False)
+
+
+class Invoice(Base):
+    __tablename__ = "invoices"
+    __table_args__ = (CheckConstraint("amount > 0", name="invoice_positive_amount"),)
+
+    id = Column(Integer, primary_key=True)
+    visit_id = Column(Integer, ForeignKey("clinic_visits.id"), nullable=False, unique=True)
+    service_name = Column(String(120), nullable=False)
+    amount = Column(Integer, nullable=False)
+    issued_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    paid_at = Column(DateTime(timezone=True), index=True)

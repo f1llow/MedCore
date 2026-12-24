@@ -732,3 +732,8 @@ body {
 .factor img { max-width: 100%; }
 .factor summary { cursor: pointer; }
 .factor form { grid-template-columns: minmax(0, 1fr); }
+
+.billing .stats { grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }
+.billing .stat-card dd { font-size: 22px; }
+.billing .clinic-visit { grid-template-columns: minmax(0, 1fr); }
+@media print { .portal-invoice { display: none; } }

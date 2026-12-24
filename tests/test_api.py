@@ -387,6 +387,32 @@ class ApiTests(unittest.TestCase):
         earlier = self.client.get(events_url, headers=manager, params={"before": completed["id"]})
         self.assertTrue(all(event["id"] < completed["id"] for event in earlier.json()["events"]))
 
+        billing = f"{base}/billing"
+        service = {"name": "Консультация", "price": 129950}
+        self.assertEqual(self.client.put(f"{billing}/services", headers=receptionist, json=service).status_code, 403)
+        self.assertEqual(self.client.put(f"{billing}/services", headers=manager, json=service).status_code, 204)
+        self.assertEqual(self.client.get(billing, headers=doctor, params=params).status_code, 403)
+        self.assertEqual(self.client.get(billing, headers=outside, params=params).status_code, 404)
+        report = self.client.get(billing, headers=receptionist, params=params).json()
+        self.assertIsNone(report["revenue"])
+        self.assertEqual([v["id"] for v in report["visits"]], [visit_id])
+        charge = {"service_id": report["services"][0]["id"], "price": service["price"]}
+        issue = f"{billing}/visits/{visit_id}"
+        stale = self.client.post(issue, headers=manager, json={**charge, "price": 1})
+        self.assertEqual(stale.status_code, 409)
+        for expected in (204, 409):
+            self.assertEqual(self.client.post(issue, headers=receptionist, json=charge).status_code, expected)
+        self.client.put(f"{billing}/services", headers=manager, json={**service, "price": 200000})
+        invoice = self.client.get(billing, headers=manager, params=params).json()["visits"][0]
+        self.assertEqual(invoice["amount"], service["price"])
+        payment = f"{billing}/invoices/{invoice['invoice_id']}/pay"
+        self.assertEqual(self.client.post(payment, headers=doctor).status_code, 403)
+        for _ in range(2):
+            self.assertEqual(self.client.post(payment, headers=receptionist).status_code, 204)
+        now = datetime.now(UTC)
+        period = {"start": (now - timedelta(hours=1)).isoformat(), "end": (now + timedelta(hours=1)).isoformat()}
+        self.assertEqual(self.client.get(billing, headers=manager, params=period).json()["revenue"], service["price"])
+
         invite_url = f"{base}/patients/{patient_id}/invite"
         email = {"email": patient_account["email"]}
         self.assertEqual(self.client.post(invite_url, headers=doctor, json=email).status_code, 403)
@@ -400,6 +426,8 @@ class ApiTests(unittest.TestCase):
         portal = f"/portal/cards/{patient_id}"
         self.assertEqual(self.client.get(portal, headers=manager).status_code, 404)
         visits = self.client.get(portal, headers=outside).json()["visits"]
+        self.assertEqual(visits[-1]["amount"], service["price"])
+        self.assertTrue(visits[-1]["paid_at"])
         self.assertEqual(visits[-1]["patient_report"], "Для пациента")
         self.assertNotIn("summary", visits[-1])
         free = self.client.get(f"{portal}/slots", headers=outside, params={"doctor_id": doctor_id}).json()

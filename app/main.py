@@ -3,6 +3,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
+from app.api.billing import router as billing_router
 from app.api.auth import router as auth_router
 from app.api.patients import router as patients_router
 from app.api.medical_records import router as records_router
@@ -33,6 +34,7 @@ app.add_middleware(
 )
 
 app.include_router(auth_router)
+app.include_router(billing_router)
 app.include_router(patients_router)
 app.include_router(records_router)
 app.include_router(agent_router)

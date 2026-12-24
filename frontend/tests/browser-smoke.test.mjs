@@ -287,6 +287,22 @@ test("Patients, medical records, consultations, statistics, and logout", { timeo
     await manager.getByRole("region", { name: "Загрузка врачей" }).getByText(/Завершено: 1/).waitFor();
     assert.equal(await manager.getByText(privateOutcome, { exact: true }).count(), 0);
 
+    await manager.getByText("Услуги и счета", { exact: true }).click();
+    await manager.getByLabel("Название услуги").fill("Осмотр");
+    await manager.getByLabel("Цена в рублях").fill("1250,50");
+    await manager.getByRole("button", { name: "Сохранить цену" }).click();
+    await manager.getByText("Цена сохранена.").waitFor();
+    await receptionist.getByRole("link", { name: "К расписанию клиники" }).click();
+    await receptionist.getByText("Услуги и счета", { exact: true }).click();
+    await receptionist.getByRole("combobox", { name: "Услуга", exact: true }).selectOption({ index: 1 });
+    receptionist.once("dialog", dialog => dialog.accept());
+    await receptionist.getByRole("button", { name: "Выставить счёт" }).click();
+    receptionist.once("dialog", dialog => dialog.accept());
+    await receptionist.getByRole("button", { name: "Отметить оплату" }).click();
+    await receptionist.getByText("Оплата учтена.").waitFor();
+    await manager.getByRole("button", { name: "Обновить счета" }).click();
+    await manager.getByText(/^Оплачен ·/).waitFor();
+
     await manager.getByText("Журнал действий сотрудников", { exact: true }).click();
     await manager.getByText(/^Завершение приёма №/).waitFor();
     assert.equal(await manager.getByText(privateOutcome, { exact: true }).count(), 0);
@@ -297,6 +313,7 @@ test("Patients, medical records, consultations, statistics, and logout", { timeo
     await patient.getByRole("link", { name: "Кабинет пациента" }).click();
     await patient.getByLabel("Код пациента").fill(patientCode);
     await patient.getByRole("button", { name: "Подключить карту" }).click();
+    await patient.getByText(/Счёт №.*Осмотр.*Оплачен/).waitFor();
     await patient.getByText("Открытое заключение").waitFor();
     assert.equal(await patient.getByText(privateOutcome).count(), 0);
     assert.equal(await patient.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);

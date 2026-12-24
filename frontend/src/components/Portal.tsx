@@ -1,11 +1,12 @@
 import { useCallback, useState, type FormEvent } from "react";
+import { money, type Invoice } from "../api/billing";
 import api, { getErrorMessage } from "../api/client";
 import { appointmentLabels, type AppointmentStatus } from "../api/appointments";
 import type { Doctor } from "../api/clinics";
 import { useRequest } from "../useRequest";
 
 type Card = { id: number; full_name: string; clinic: string };
-type Visit = {
+type Visit = Invoice & {
   id: number;
   starts_at: string;
   ends_at: string;
@@ -137,6 +138,9 @@ function PatientSchedule({ card }: { card: Card }) {
             <li className="clinic-visit" key={visit.id}>
               <h3>{visit.doctor} · {appointmentLabels[visit.status]}</h3>
               <p>{date.formatRange(new Date(visit.starts_at), new Date(visit.ends_at))} МСК</p>
+              {visit.invoice_id && visit.amount !== null && (
+                <p className="portal-invoice">Счёт №{visit.invoice_id} · {visit.service_name} · {money(visit.amount)} · {visit.paid_at ? "Оплачен" : "Ожидает оплаты"}</p>
+              )}
               {visit.patient_report && (
                 <div className="patient-report">
                   <h3>Заключение для пациента</h3>
