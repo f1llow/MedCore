@@ -8,6 +8,8 @@ class Settings(BaseSettings):
 
     DATABASE_URL: str
     SECRET_KEY: str
+    REDIS_URL: str | None = None
+    OLLAMA_URL: str = "http://localhost:11434/api/chat"
     N8N_WEBHOOK_URL: str | None = None
     N8N_WEBHOOK_SECRET: str | None = None
 

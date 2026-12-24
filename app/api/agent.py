@@ -5,7 +5,7 @@ from sqlalchemy.exc import SQLAlchemyError
 import requests
 
 from app.core.dependencies import get_current_user
-from app.core.config import settings
+from app.notifications import notify_consultation
 from app.database.connection import get_db
 from app.models.user import User
 from app.models.ai_consultation import AIConsultation
@@ -61,16 +61,7 @@ def analyze(
         db.commit()
         db.refresh(consultation)
 
-        if settings.N8N_WEBHOOK_URL and settings.N8N_WEBHOOK_SECRET:
-            try:
-                requests.post(
-                    settings.N8N_WEBHOOK_URL,
-                    headers={"X-MedCore-Webhook-Secret": settings.N8N_WEBHOOK_SECRET},
-                    json={"consultation_id": consultation.id},
-                    timeout=5,
-                ).raise_for_status()
-            except requests.RequestException as exc:
-                print(f"n8n notification error: {type(exc).__name__}")
+        notify_consultation(consultation.id)
 
         return SymptomResponse(
             analysis=result

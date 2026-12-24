@@ -126,7 +126,8 @@ class ApiTests(unittest.TestCase):
             patch("app.agents.medical_agent.call_ollama", return_value=analysis),
             patch.object(settings, "N8N_WEBHOOK_URL", "http://example.test/medcore"),
             patch.object(settings, "N8N_WEBHOOK_SECRET", "test-webhook-secret"),
-            patch("app.api.agent.requests.post", side_effect=webhook),
+            patch.object(settings, "REDIS_URL", None),
+            patch("app.notifications.requests.post", side_effect=webhook),
         ):
             response = self.client.post("/agent/analyze", headers=owner, json=payload)
         self.assertEqual(response.status_code, 200)
@@ -136,6 +137,16 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(history["total"], 1)
         consultation_id = history["consultations"][0]["id"]
         self.assertEqual(sent, [consultation_id])
+        from app.notifications import notify_consultation
+
+        with (
+            patch.object(settings, "REDIS_URL", "redis://localhost"),
+            patch.object(settings, "N8N_WEBHOOK_URL", "http://example.test/medcore"),
+            patch.object(settings, "N8N_WEBHOOK_SECRET", "test-webhook-secret"),
+            patch("app.notifications.deliver.delay") as enqueue,
+        ):
+            notify_consultation(consultation_id)
+            enqueue.assert_called_once_with(consultation_id)
         self.assertEqual(self.client.get(history_url, headers=other).status_code, 404)
         self.assertEqual(self.client.get("/agent/history", headers=other).json()["total"], 0)
         self.assertEqual(self.client.get("/statistics/summary", headers=owner).json()["ai_consultations"], 1)

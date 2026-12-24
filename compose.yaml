@@ -1,0 +1,64 @@
+x-backend: &backend
+  build: .
+  environment:
+    DATABASE_URL: postgresql+psycopg://medcore:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/medcore
+    SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY}
+    REDIS_URL: redis://redis:6379/0
+    OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434/api/chat}
+    N8N_WEBHOOK_URL: ${N8N_WEBHOOK_URL:-}
+    N8N_WEBHOOK_SECRET: ${N8N_WEBHOOK_SECRET:-}
+  extra_hosts:
+    - host.docker.internal:host-gateway
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: medcore
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: medcore
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "medcore", "-d", "medcore"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    volumes:
+      - queue:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  api:
+    <<: *backend
+    command: ["sh", "-ec", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  worker:
+    <<: *backend
+    command: ["celery", "-A", "app.notifications:worker", "worker", "--concurrency=2", "--loglevel=INFO"]
+    depends_on:
+      api: {condition: service_healthy}
+  web:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      api: {condition: service_healthy}
+
+volumes:
+  database:
+  queue:

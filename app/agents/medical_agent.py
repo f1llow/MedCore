@@ -5,9 +5,9 @@ from app.agents.response_validator import (
     validate_analysis,
     AnalysisValidationError
 )
+from app.core.config import settings
 
 
-OLLAMA_URL = "http://localhost:11434/api/chat"
 MODEL_NAME = "qwen2.5:3b"
 MAX_RETRIES = 2
 
@@ -91,7 +91,7 @@ SYSTEM_PROMPT = """
 
 def call_ollama(messages: list) -> str:
     response = requests.post(
-        OLLAMA_URL,
+        settings.OLLAMA_URL,
         json={
             "model": MODEL_NAME,
             "messages": messages,
