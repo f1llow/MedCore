@@ -89,7 +89,7 @@ SYSTEM_PROMPT = """
 """
 
 
-def call_ollama(messages: list) -> str:
+def call_ollama(messages: list, *, reject_truncated: bool = False) -> str:
     response = requests.post(
         settings.OLLAMA_URL,
         json={
@@ -121,7 +121,8 @@ def call_ollama(messages: list) -> str:
     if not isinstance(content, str) or not content.strip():
         raise ValueError("Ollama вернула пустой ответ")
 
-    print(f"Ollama done_reason: {data.get('done_reason')}")
+    if reject_truncated and data.get("done_reason") == "length":
+        raise ValueError("Ответ Ollama оборвался из-за ограничения длины")
 
     return content.strip()
 

@@ -339,9 +339,24 @@ class ApiTests(unittest.TestCase):
         self.assertEqual([entry["id"] for entry in self.client.get(visits_url, headers=second_doctor, params=params).json()], [second_visit_id])
         summary = {"summary": "Синтетический итог тестового визита", "patient_report": "Для пациента"}
         complete = f"{visits_url}/{visit_id}/complete"
+        draft_url = f"{visits_url}/{visit_id}/draft"
+        source = {"text": "Тестовый текст для пациента"}
+        with patch("app.api.clinic_schedule.call_ollama", return_value="Отредактированный текст") as editor:
+            self.assertEqual(self.client.post(draft_url, headers=receptionist, json=source).status_code, 403)
+            self.assertEqual(self.client.post(draft_url, headers=second_doctor, json=source).status_code, 404)
+            draft = self.client.post(draft_url, headers=doctor, json=source)
+            self.assertEqual(draft.json(), {"draft": "Отредактированный текст"})
+            editor.assert_called_once()
+            self.assertEqual(editor.call_args.args[0][1], {"role": "user", "content": source["text"]})
+        with patch("app.api.clinic_schedule.call_ollama", return_value="Через 14 дней"):
+            changed = self.client.post(draft_url, headers=doctor, json={"text": "Через 7 дней"})
+            self.assertEqual(changed.status_code, 502)
+        with patch("app.api.clinic_schedule.call_ollama", side_effect=requests.Timeout):
+            self.assertEqual(self.client.post(draft_url, headers=doctor, json=source).status_code, 502)
         self.assertEqual(self.client.post(complete, headers=receptionist, json=summary).status_code, 403)
         self.assertEqual(self.client.post(complete, headers=second_doctor, json=summary).status_code, 404)
         self.assertEqual(self.client.post(complete, headers=doctor, json=summary).status_code, 204)
+        self.assertEqual(self.client.post(draft_url, headers=doctor, json=source).status_code, 409)
         self.assertEqual(self.client.get(visits_url, headers=doctor, params=params).json()[0]["summary"], summary["summary"])
         history_url = f"{base}/patients/{patient_id}/history"
         self.assertEqual(self.client.get(history_url, headers=outside).status_code, 404)

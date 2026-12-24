@@ -268,7 +268,13 @@ test("Patients, medical records, consultations, statistics, and logout", { timeo
     const completion = doctor.getByRole("form", { name: "Завершение приёма" });
     const privateOutcome = "Синтетический итог врача";
     await completion.getByRole("textbox", { name: "Итог визита" }).fill(privateOutcome);
-    await completion.getByLabel("Заключение для пациента").fill("Открытое заключение");
+    const report = completion.getByLabel("Заключение для пациента");
+    await report.fill("Исходный текст");
+    await completion.getByRole("button", { name: "Отредактировать заключение с ИИ" }).click();
+    await completion.getByRole("region", { name: "Черновик ИИ" }).waitFor();
+    assert.equal(await report.inputValue(), "Исходный текст");
+    await completion.getByRole("button", { name: "Применить черновик" }).click();
+    assert.equal(await report.inputValue(), "Открытое заключение");
     await completion.getByRole("button", { name: "Завершить визит" }).click();
     await doctor.getByText(privateOutcome, { exact: true }).waitFor();
     await doctor.getByRole("link", { name: "Синтетический пациент клиники", exact: true }).click();

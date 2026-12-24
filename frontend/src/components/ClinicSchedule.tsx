@@ -1,4 +1,5 @@
 import { useCallback, useState, type FormEvent } from "react";
+import ReportDraft from "./ReportDraft";
 import { appointmentLabels } from "../api/appointments";
 import {
   completeClinicVisit, getClinicVisits, getClinicWorkload, saveClinicVisit,
@@ -192,6 +193,8 @@ function ScheduleWeek({ clinic, roster, week, changeWeek }: {
             onChange={(event) => setCompletion({ ...completion, summary: event.target.value })} /></label>
           <label>Заключение для пациента<textarea rows={4} value={completion.report} maxLength={2000} disabled={pending}
             onChange={(event) => setCompletion({ ...completion, report: event.target.value })} /></label>
+          <ReportDraft key={completion.report} clinicId={clinic.id} visitId={completion.visit.id}
+            text={completion.report} disabled={pending} apply={report => setCompletion({ ...completion, report })} />
           <div className="section-actions">
             <button type="submit" className="workspace-button primary-action" disabled={pending}>Завершить визит</button>
             <button type="button" className="workspace-button" disabled={pending} onClick={clearEditor}>Отмена</button>

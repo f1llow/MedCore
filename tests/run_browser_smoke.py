@@ -51,6 +51,7 @@ if __name__ == "__main__":
     with (
         isolated_api_database(),
         patch("app.agents.medical_agent.call_ollama", return_value=ANALYSIS) as ollama,
+        patch("app.api.clinic_schedule.call_ollama", return_value="Открытое заключение") as editor,
         patch.object(settings, "N8N_WEBHOOK_URL", None),
         patch.object(settings, "N8N_WEBHOOK_SECRET", None),
         patch("app.api.agent.requests.post", side_effect=AssertionError("External POST in browser test")),
@@ -58,4 +59,6 @@ if __name__ == "__main__":
         exit_code = asyncio.run(run_browser_smoke())
         if exit_code == 0:
             ollama.assert_called_once()
+            editor.assert_called_once()
+            assert editor.call_args.args[0][1]["content"] == "Исходный текст"
     raise SystemExit(exit_code)
