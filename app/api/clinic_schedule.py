@@ -71,15 +71,7 @@ def list_visits(db: Db, member: Membership, start: AwareDatetime, end: AwareDate
     ]
 
 
-@router.get("/patients/{patient_id}/history", response_model=PatientVisitHistory)
-def patient_visit_history(
-    patient_id: int,
-    db: Db,
-    member: Membership,
-    visit_status: VisitStatus | None = None,
-    offset: int = Query(default=0, ge=0),
-    limit: int = Query(default=20, ge=1, le=100),
-):
+def assigned_patient(db: Db, member: ClinicMember, patient_id: int):
     patient_query = select(ClinicPatient).where(
         ClinicPatient.clinic_id == member.clinic_id, ClinicPatient.id == patient_id,
     )
@@ -92,13 +84,26 @@ def patient_visit_history(
     patient = db.scalar(patient_query)
     if patient is None:
         raise HTTPException(404, "Пациент клиники не найден.")
+    return patient
 
+
+@router.get("/patients/{patient_id}/history", response_model=PatientVisitHistory)
+def patient_visit_history(
+    patient_id: int,
+    db: Db,
+    member: Membership,
+    visit_status: VisitStatus | None = None,
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=20, ge=1, le=100),
+):
+    patient = assigned_patient(db, member, patient_id)
     query = visible_visit_rows(member).where(ClinicVisit.patient_id == patient.id)
     if visit_status is not None:
         query = query.where(ClinicVisit.status == visit_status)
     total = db.scalar(select(func.count()).select_from(query.with_only_columns(ClinicVisit.id).subquery()))
     rows = db.execute(query.order_by(ClinicVisit.starts_at.desc(), ClinicVisit.id.desc()).offset(offset).limit(limit))
     return PatientVisitHistory(
+        can_read_documents=member.role == "doctor",
         patient=RegistryPatient.model_validate(patient),
         total=total,
         visits=[

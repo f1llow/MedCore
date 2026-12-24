@@ -445,6 +445,22 @@ class ApiTests(unittest.TestCase):
         self.assertTrue(visits[-1]["paid_at"])
         self.assertEqual(visits[-1]["patient_report"], "Для пациента")
         self.assertNotIn("summary", visits[-1])
+        docs = f"/cards/{patient_id}/documents"
+        raw = "Кабинет 307. Повторная встреча через 10 дней.".encode()
+        files = {"file": ("Визит.txt", raw, "text/plain")}
+        for headers in (manager, receptionist, second_doctor):
+            self.assertEqual(self.client.get(docs, headers=headers).status_code, 404)
+        self.assertEqual(self.client.post(docs, headers=doctor, files={"file": ("x.pdf", b"fake")}).status_code, 422)
+        uploaded = self.client.post(docs, headers=outside, files=files)
+        self.assertEqual(uploaded.status_code, 201)
+        self.assertEqual(self.client.post(docs, headers=doctor, files=files).status_code, 409)
+        document_id = uploaded.json()["id"]
+        self.assertEqual(self.client.get(docs, headers=doctor).json()[0]["pages"], 1)
+        page = f"{docs}/{document_id}/pages/1"
+        self.assertEqual(self.client.get(page, headers=doctor).json()["text"], raw.decode())
+        self.assertEqual(self.client.get(page, headers=manager).status_code, 404)
+        self.assertEqual(self.client.get(f"{docs}/{document_id}/download", headers=outside).content, raw)
+
         free = self.client.get(f"{portal}/slots", headers=outside, params={"doctor_id": doctor_id}).json()
         booking = {"doctor_id": doctor_id, "starts_at": free[0]}
         for expected in (204, 409):

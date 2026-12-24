@@ -80,6 +80,7 @@ class Visit(VisitFields):
 
 
 class PatientVisitHistory(BaseModel):
+    can_read_documents: bool
     patient: RegistryPatient
     visits: list[Visit]
     total: int

@@ -1,0 +1,108 @@
+import json
+import subprocess
+import sys
+from hashlib import sha256
+from pathlib import Path
+from urllib.parse import quote
+
+from fastapi import APIRouter, HTTPException, Response, UploadFile
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
+
+from app.api.clinic_schedule import assigned_patient
+from app.core.clinic_access import CurrentUser, Db
+from app.models import ClinicMember, ClinicPatient, Document, DocumentPage
+from app.models.clinic import PatientAccess
+
+
+router = APIRouter(prefix="/cards/{patient_id}/documents", tags=["Documents"])
+MAX_SIZE = 10 * 1024 * 1024
+
+
+def check_access(db: Db, user_id: int, patient_id: int):
+    owner = db.scalar(select(PatientAccess.user_id).where(PatientAccess.patient_id == patient_id))
+    if owner == user_id:
+        return
+    member = db.scalar(select(ClinicMember).join(
+        ClinicPatient, ClinicPatient.clinic_id == ClinicMember.clinic_id,
+    ).where(
+        ClinicPatient.id == patient_id, ClinicMember.user_id == user_id, ClinicMember.role == "doctor",
+    ))
+    if not member:
+        raise HTTPException(404, "Карта не найдена.")
+    assigned_patient(db, member, patient_id)
+
+
+def extract_pages(raw: bytes, extension: str) -> list[str]:
+    try:
+        result = subprocess.run(
+            [sys.executable, "-m", "app.services.extract_document", extension],
+            input=raw, capture_output=True, timeout=150,
+        )
+    except subprocess.TimeoutExpired:
+        raise HTTPException(422, "Распознавание заняло слишком много времени. Разделите файл.")
+    if result.returncode == 2:
+        raise HTTPException(503, "Проверьте установку Tesseract и языков rus и eng.")
+    if result.returncode:
+        raise HTTPException(422, "Проверьте формат, читаемость и размер документа. Допустимо до 10 страниц.")
+    return json.loads(result.stdout)
+
+
+@router.post("", status_code=201)
+def upload(patient_id: int, file: UploadFile, db: Db, user: CurrentUser):
+    user_id = user.id
+    check_access(db, user_id, patient_id)
+    name = Path((file.filename or "").replace("\\", "/")).name.strip()
+    extension = Path(name).suffix.lower().lstrip(".")
+    if extension not in {"txt", "pdf", "png", "jpg", "jpeg"} or len(name) > 180 or not name.isprintable():
+        raise HTTPException(422, "Выберите PDF, PNG, JPEG или TXT с именем до 180 символов.")
+    raw = file.file.read(MAX_SIZE + 1)
+    if len(raw) > MAX_SIZE:
+        raise HTTPException(413, "Максимальный размер файла — 10 МБ.")
+    db.rollback()
+    pages = extract_pages(raw, extension)
+    check_access(db, user_id, patient_id)
+    document_id = db.scalar(insert(Document).values(
+        patient_id=patient_id, author_id=user_id, name=name,
+        original=raw, digest=sha256(raw).hexdigest(),
+    ).on_conflict_do_nothing(constraint="unique_patient_file").returning(Document.id))
+    if document_id is None:
+        raise HTTPException(409, "Этот файл уже есть в карте.")
+    db.add_all(DocumentPage(document_id=document_id, number=i, content=text)
+               for i, text in enumerate(pages, start=1))
+    db.commit()
+    return {"id": document_id}
+
+
+@router.get("")
+def documents(patient_id: int, db: Db, user: CurrentUser):
+    check_access(db, user.id, patient_id)
+    return db.execute(select(
+        Document.id, Document.name, Document.created_at, func.count(DocumentPage.number).label("pages"),
+    ).join(DocumentPage).where(Document.patient_id == patient_id)
+        .group_by(Document.id).order_by(Document.id.desc())).mappings().all()
+
+
+@router.get("/{document_id}/download")
+def download(patient_id: int, document_id: int, db: Db, user: CurrentUser):
+    check_access(db, user.id, patient_id)
+    row = db.execute(select(Document.name, Document.original).where(
+        Document.patient_id == patient_id, Document.id == document_id,
+    )).one_or_none()
+    if row is None:
+        raise HTTPException(404, "Документ не найден.")
+    return Response(row.original, media_type="application/octet-stream", headers={
+        "Content-Disposition": "attachment; filename*=UTF-8''"+quote(row.name),
+        "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+    })
+
+
+@router.get("/{document_id}/pages/{number}")
+def page(patient_id: int, document_id: int, number: int, db: Db, user: CurrentUser):
+    check_access(db, user.id, patient_id)
+    content = db.scalar(select(DocumentPage.content).join(Document).where(
+        Document.patient_id == patient_id, Document.id == document_id, DocumentPage.number == number,
+    ))
+    if content is None:
+        raise HTTPException(404, "Страница не найдена.")
+    return {"text": content}
