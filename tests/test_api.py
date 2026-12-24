@@ -1,3 +1,4 @@
+import base64
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -59,7 +60,7 @@ class ApiTests(unittest.TestCase):
         password = {"password": credentials["password"]}
         self.assertEqual(self.client.post(setup, headers=headers, json={"password": "wrong"}).status_code, 403)
         data = self.client.post(setup, headers=headers, json=password).json()
-        self.assertTrue(data["qr"].startswith("iVBOR"))
+        self.assertIn(b"<svg", base64.b64decode(data["qr"]))
         otp = pyotp.TOTP(data["secret"])
         now = datetime.now(UTC)
         fields = {**password, "ticket": data["ticket"], "code": otp.at(now)}

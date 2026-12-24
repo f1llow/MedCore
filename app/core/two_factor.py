@@ -9,7 +9,7 @@ import pyotp
 import qrcode
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import HTTPException
-from qrcode.image.pure import PyPNGImage
+from qrcode.image.svg import SvgPathFillImage
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -25,7 +25,7 @@ def enrollment(user: User):
     secret = pyotp.random_base32()
     uri = pyotp.TOTP(secret).provisioning_uri(name=user.email, issuer_name="MedCore")
     image = io.BytesIO()
-    qrcode.make(uri, image_factory=PyPNGImage).save(image)
+    qrcode.make(uri, image_factory=SvgPathFillImage).save(image)
     recovery = secrets.token_hex(16)
     payload = f"{user.id}:{user.session_version}:{secret}:{recovery}".encode()
     return {

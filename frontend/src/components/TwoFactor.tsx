@@ -49,7 +49,7 @@ export default function TwoFactor({ enabled }: { enabled: boolean }) {
         {setup && (
           <>
             <p>Отсканируйте QR-код в приложении в течение 10 минут.</p>
-            <img width="220" alt="QR-код для подключения приложения" src={"data:image/png;base64," + setup.qr} />
+            <img width="220" alt="QR-код для подключения приложения" src={"data:image/svg+xml;base64," + setup.qr} />
             <details><summary>Ключ для ручного ввода</summary><code>{setup.secret}</code></details>
             <label>Резервный код<input readOnly value={setup.recovery} onFocus={event => event.target.select()} /></label>
             <p>Сохраните его отдельно. Он отключит защиту при потере телефона.</p>
