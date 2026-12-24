@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 import sys
 from hashlib import sha256
@@ -116,6 +117,30 @@ class SearchRequest(BaseModel):
     query: str = Field(min_length=1, max_length=500)
 
 
+def context_window(marked: str) -> str:
+    # PostgreSQL's word-based excerpt can drop trailing numbers such as a room or date.
+    clean = marked.replace("__MC_HIT__", "").replace("__MC_END__", "")
+    if len(clean) <= 1400:
+        return clean
+    positions = []
+    removed = 0
+    for marker in re.finditer("__MC_HIT__|__MC_END__", marked):
+        if marker.group() == "__MC_HIT__":
+            positions.append(marker.start() - removed)
+        removed += len(marker.group())
+    if not positions:
+        return clean[:1400] + "…"
+
+    def around(position: int, size: int) -> str:
+        left = min(max(0, position - size // 3), len(clean) - size)
+        right = left + size
+        return ("…" if left else "") + clean[left:right] + ("…" if right < len(clean) else "")
+
+    if positions[-1] - positions[0] > 900:
+        return around(positions[0], 700) + "\n" + around(positions[-1], 700)
+    return around((positions[0] + positions[-1]) // 2, 1400)
+
+
 def retrieve(db: Db, patient_id: int, query: str, limit: int):
     # Build an OR query only from normalized lexemes, never raw tsquery syntax.
     statement = text("""
@@ -124,10 +149,8 @@ def retrieve(db: Db, patient_id: int, query: str, limit: int):
             FROM unnest(tsvector_to_array(to_tsvector('russian', :phrase))) AS term
         )
         SELECT d.id AS document_id, d.name, p.number,
-               CASE WHEN length(p.content) <= 1200 THEN p.content
-                    ELSE ts_headline('russian', p.content, terms.query,
-                      'MaxWords=85, MinWords=25, ShortWord=0, MaxFragments=2, StartSel=«, StopSel=»')
-               END AS excerpt
+               ts_headline('russian', p.content, terms.query,
+                   'HighlightAll=true, StartSel=__MC_HIT__, StopSel=__MC_END__') AS excerpt
         FROM document_pages p
         JOIN documents d ON d.id = p.document_id
         CROSS JOIN terms
@@ -136,7 +159,7 @@ def retrieve(db: Db, patient_id: int, query: str, limit: int):
         LIMIT :count
     """)
     rows = db.execute(statement, {"phrase": query, "patient_id": patient_id, "count": limit}).mappings()
-    return [dict(row) for row in rows]
+    return [dict(row, excerpt=context_window(row["excerpt"])) for row in rows]
 
 
 @router.post("/search")

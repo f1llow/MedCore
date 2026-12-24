@@ -446,7 +446,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(visits[-1]["patient_report"], "Для пациента")
         self.assertNotIn("summary", visits[-1])
         docs = f"/cards/{patient_id}/documents"
-        raw = "Кабинет 307. Повторная встреча через 10 дней.".encode()
+        raw = ("Учебный текст. " * 150 + "Повторная встреча через 10 дней. Кабинет 307").encode()
         files = {"file": ("Визит.txt", raw, "text/plain")}
         for headers in (manager, receptionist, second_doctor):
             self.assertEqual(self.client.get(docs, headers=headers).status_code, 404)
@@ -457,7 +457,7 @@ class ApiTests(unittest.TestCase):
         document_id = uploaded.json()["id"]
         self.assertEqual(self.client.get(docs, headers=doctor).json()[0]["pages"], 1)
         search = f"{docs}/search"
-        matches = self.client.post(search, headers=doctor, json={"query": "встреча"}).json()
+        matches = self.client.post(search, headers=doctor, json={"query": "кабинет"}).json()
         self.assertEqual(matches[0]["document_id"], document_id)
         self.assertIn("307", matches[0]["excerpt"])
         self.assertEqual(self.client.post(search, headers=manager, json={"query": "307"}).status_code, 404)
