@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import Documents from "./Documents";
 import { appointmentLabels, type AppointmentStatus } from "../api/appointments";
 import { getPatientVisitHistory } from "../api/clinics";
 import { getErrorMessage } from "../api/client";
@@ -38,6 +39,7 @@ function HistoryPage({ clinicId, patientId, query, onChange }: {
       <p>Дата рождения {patient.birth_date
         ? <time dateTime={patient.birth_date}>{birthDateFormat.format(new Date(patient.birth_date))}</time>
         : "не указана"}</p>
+      {result.data.can_read_documents && <Documents patientId={patientId} />}
       <div className="section-actions timeline-filter entry-actions">
         <label htmlFor="clinic-history-status">Статус визита</label>
         <select id="clinic-history-status" value={status} onChange={(event) => {

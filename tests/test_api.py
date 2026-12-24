@@ -456,6 +456,12 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.client.post(docs, headers=doctor, files=files).status_code, 409)
         document_id = uploaded.json()["id"]
         self.assertEqual(self.client.get(docs, headers=doctor).json()[0]["pages"], 1)
+        search = f"{docs}/search"
+        matches = self.client.post(search, headers=doctor, json={"query": "встреча"}).json()
+        self.assertEqual(matches[0]["document_id"], document_id)
+        self.assertIn("307", matches[0]["excerpt"])
+        self.assertEqual(self.client.post(search, headers=manager, json={"query": "307"}).status_code, 404)
+        self.assertEqual(self.client.post(search, headers=outside, json={"query": "архив"}).json(), [])
         page = f"{docs}/{document_id}/pages/1"
         self.assertEqual(self.client.get(page, headers=doctor).json()["text"], raw.decode())
         self.assertEqual(self.client.get(page, headers=manager).status_code, 404)

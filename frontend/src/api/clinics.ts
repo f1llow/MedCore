@@ -94,7 +94,7 @@ export async function getPatientVisitHistory(
   limit: number,
   signal: AbortSignal,
 ) {
-  const { data } = await api.get<{ patient: RegistryPatient; visits: ClinicVisit[]; total: number }>(
+  const { data } = await api.get<{ patient: RegistryPatient; visits: ClinicVisit[]; total: number; can_read_documents: boolean }>(
     `/clinics/${clinicId}/patients/${patientId}/history`,
     { params: { visit_status: status || undefined, offset, limit }, signal },
   );

@@ -279,6 +279,14 @@ test("Patients, medical records, consultations, statistics, and logout", { timeo
     await doctor.getByText(privateOutcome, { exact: true }).waitFor();
     await doctor.getByRole("link", { name: "Синтетический пациент клиники", exact: true }).click();
     const doctorCard = doctor.getByRole("region", { name: "Карта пациента клиники" });
+    await doctorCard.getByText("Документы пациента").click();
+    const sample = await browser.newPage();
+    await sample.setContent('<p>Учебный документ</p><p style="break-before:page">Кабинет 307</p>');
+    const pdf = await sample.pdf();
+    await sample.close();
+    await doctorCard.locator('input[type="file"]').setInputFiles({ name: "Визит.pdf", mimeType: "application/pdf", buffer: pdf });
+    await doctorCard.getByRole("button", { name: "Загрузить документ" }).click();
+    await doctorCard.getByRole("region", { name: "Текст документа" }).getByText("Учебный документ").waitFor();
     await doctorCard.getByText("Итог визита", { exact: true }).click();
     await doctorCard.getByText(privateOutcome, { exact: true }).waitFor();
     await doctorCard.getByRole("combobox", { name: "Статус визита" }).selectOption("scheduled");
@@ -322,6 +330,12 @@ test("Patients, medical records, consultations, statistics, and logout", { timeo
     await patient.getByText(/Счёт №.*Осмотр.*Оплачен/).waitFor();
     await patient.getByText("Открытое заключение").waitFor();
     assert.equal(await patient.getByText(privateOutcome).count(), 0);
+    assert.equal(await patient.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+    await patient.getByText("Документы пациента").click();
+    await patient.getByLabel("Поиск по документам").fill("кабинет");
+    await patient.getByRole("button", { name: "Найти", exact: true }).click();
+    await patient.getByRole("button", { name: "Визит.pdf · Стр. 2" }).click();
+    await patient.getByRole("region", { name: "Текст документа" }).getByText("Кабинет 307").waitFor();
     assert.equal(await patient.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
     await patient.getByLabel("Свободное время").selectOption({ index: 1 });
     await patient.getByRole("button", { name: "Записаться" }).click();

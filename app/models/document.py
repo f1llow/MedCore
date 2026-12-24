@@ -1,4 +1,4 @@
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint, func
+from sqlalchemy import Index, text, Column, DateTime, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint, func
 
 from app.database.connection import Base
 
@@ -18,6 +18,9 @@ class Document(Base):
 
 class DocumentPage(Base):
     __tablename__ = "document_pages"
+    __table_args__ = (
+        Index("ix_document_search", text("to_tsvector('russian', content)"), postgresql_using="gin"),
+    )
 
     document_id = Column(Integer, ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True)
     number = Column(Integer, primary_key=True)

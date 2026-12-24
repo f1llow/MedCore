@@ -737,3 +737,18 @@ body {
 .billing .stat-card dd { font-size: 22px; }
 .billing .clinic-visit { grid-template-columns: minmax(0, 1fr); }
 @media print { .portal-invoice { display: none; } }
+
+.documents { margin-top: 16px; }
+.documents summary svg { vertical-align: middle; }
+.document-library {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  margin-top: 18px;
+}
+.document-library .workspace-form { grid-template-columns: minmax(0, 1fr); }
+.document-library .workspace-button { max-width: 100%; overflow-wrap: anywhere; }
+.document-library li { padding-block: 10px; }
+.document-library small { color: var(--muted); }
+.document-preview { padding: 16px; background: var(--canvas); border-radius: 12px; }
+.document-preview .analysis-text { margin-top: 12px; max-height: 45vh; overflow: auto; }

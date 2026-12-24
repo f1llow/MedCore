@@ -1,4 +1,5 @@
 import { useCallback, useState, type FormEvent } from "react";
+import Documents from "./Documents";
 import { money, type Invoice } from "../api/billing";
 import api, { getErrorMessage } from "../api/client";
 import { appointmentLabels, type AppointmentStatus } from "../api/appointments";
@@ -215,6 +216,7 @@ export default function Portal() {
           </form>
         </details>
       </section>
+      {card && <Documents key={"docs-" + card.id} patientId={card.id} />}
       {card && <PatientSchedule key={card.id} card={card} />}
     </>
   );

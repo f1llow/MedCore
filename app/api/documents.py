@@ -6,7 +6,8 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import APIRouter, HTTPException, Response, UploadFile
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
+from pydantic import BaseModel, Field
 from sqlalchemy.dialects.postgresql import insert
 
 from app.api.clinic_schedule import assigned_patient
@@ -106,3 +107,34 @@ def page(patient_id: int, document_id: int, number: int, db: Db, user: CurrentUs
     if content is None:
         raise HTTPException(404, "Страница не найдена.")
     return {"text": content}
+
+
+class SearchRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=500)
+
+
+def retrieve(db: Db, patient_id: int, query: str, limit: int):
+    # Build an OR query only from normalized lexemes, never raw tsquery syntax.
+    statement = text("""
+        WITH terms AS (
+            SELECT to_tsquery('simple', string_agg(quote_literal(term), ' | ')) AS query
+            FROM unnest(tsvector_to_array(to_tsvector('russian', :phrase))) AS term
+        )
+        SELECT d.id AS document_id, d.name, p.number,
+               ts_headline('russian', p.content, terms.query,
+                  'MaxWords=85, MinWords=25, MaxFragments=2, StartSel=«, StopSel=»') AS excerpt
+        FROM document_pages p
+        JOIN documents d ON d.id = p.document_id
+        CROSS JOIN terms
+        WHERE d.patient_id = :patient_id AND to_tsvector('russian', p.content) @@ terms.query
+        ORDER BY ts_rank(to_tsvector('russian', p.content), terms.query) DESC, d.id DESC, p.number
+        LIMIT :count
+    """)
+    rows = db.execute(statement, {"phrase": query, "patient_id": patient_id, "count": limit}).mappings()
+    return [dict(row) for row in rows]
+
+
+@router.post("/search")
+def search(patient_id: int, data: SearchRequest, db: Db, user: CurrentUser):
+    check_access(db, user.id, patient_id)
+    return retrieve(db, patient_id, data.query, 20)
