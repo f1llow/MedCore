@@ -26,8 +26,14 @@ def check_range(start: datetime, end: datetime) -> None:
 
 
 def lock_schedule(db: Session, clinic_id: int) -> None:
-    # All clinic schedule writes take the same row lock before reading slots.
-    db.execute(select(Clinic.id).where(Clinic.id == clinic_id).with_for_update()).scalar_one()
+    # Doctors can work across branches. Serialize all bookings on the network root.
+    root_id = db.get(Clinic, clinic_id).parent_id or clinic_id
+    db.execute(select(Clinic.id).where(Clinic.id == root_id).with_for_update()).scalar_one()
+
+
+def network_ids(db: Session, clinic_id: int):
+    root_id = db.get(Clinic, clinic_id).parent_id or clinic_id
+    return select(Clinic.id).where((Clinic.id == root_id) | (Clinic.parent_id == root_id))
 
 
 def visit_payload(visit: ClinicVisit, patient_name: str, doctor_name: str, include_summary: bool) -> Visit:
@@ -147,7 +153,7 @@ def save_visit(db: Session, member: ClinicMember, fields: VisitFields, visit_id:
     new_status = fields.status if isinstance(fields, VisitUpdate) else "scheduled"
     if new_status == "scheduled":
         overlap = select(ClinicVisit.id).where(
-            ClinicVisit.clinic_id == member.clinic_id,
+            ClinicVisit.clinic_id.in_(network_ids(db, member.clinic_id)),
             ClinicVisit.doctor_id == doctor.id,
             ClinicVisit.status != "cancelled",
             ClinicVisit.starts_at < fields.ends_at,
@@ -218,7 +224,7 @@ def start_visit(visit_id: int, db: Db, member: Membership):
     if visit.status != "scheduled" or not visit.arrived_at or visit.started_at:
         raise HTTPException(409, "Начать приём можно только для ожидающего пациента.")
     busy = select(ClinicVisit.id).where(
-        ClinicVisit.clinic_id == member.clinic_id,
+        ClinicVisit.clinic_id.in_(network_ids(db, member.clinic_id)),
         ClinicVisit.status == "scheduled", ClinicVisit.started_at.is_not(None),
         (ClinicVisit.doctor_id == member.user_id) | (ClinicVisit.patient_id == visit.patient_id),
     )

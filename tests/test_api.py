@@ -266,6 +266,53 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(page["total"], 5)
         self.assertEqual(page["events"][0]["detail"], "Синтетический ответ")
 
+    def test_branch_access_and_shared_doctor_schedule(self):
+        _, manager = self.account()
+        credentials, doctor = self.account()
+        root, foreign = [self.client.post("/clinics/", headers=manager, json={"name": name}).json()["id"]
+                         for name in ("Основная", "Другая сеть")]
+        url = f"/clinics/{root}/branches"
+        data = {"name": "Север", "address": "Улица Мира, 1"}
+        created = self.client.post(url, headers=manager, json=data)
+        self.assertEqual(created.status_code, 201)
+        branch = created.json()["id"]
+        self.assertEqual(self.client.post(url, headers=manager, json=data).status_code, 409)
+        renamed = {**data, "name": "Северная"}
+        self.assertEqual(self.client.put(f"{url}/{foreign}", headers=manager, json=renamed).status_code, 404)
+        self.assertEqual(self.client.put(f"{url}/{branch}", headers=manager, json=renamed).status_code, 200)
+        doctor_id = self.client.get("/auth/me", headers=doctor).json()["id"]
+        params = {"start": "2031-02-05T06:00:00Z", "end": "2031-02-05T07:00:00Z"}
+        requests_by_clinic = []
+        for location in (root, branch):
+            path = f"/clinics/{location}"
+            self.assertEqual(self.client.get(path + "/queue", headers=doctor).status_code, 404)
+            token = self.client.post(path + "/invitations", headers=manager, json={
+                "role": "doctor", "email": credentials["email"],
+            }).json()["token"]
+            self.assertEqual(self.client.post("/clinics/join", headers=doctor, json={"token": token}).status_code, 200)
+            self.assertEqual(self.client.get(path + "/branches", params=params, headers=doctor).status_code, 403)
+            self.assertEqual(self.client.post(path + "/branches", headers=doctor, json=data).status_code, 403)
+            self.assertEqual(self.client.get(path + "/patients", headers=manager).json(), [])
+            patient = self.client.post(path + "/patients", headers=manager, json={"full_name": "Тестовый пациент"})
+            requests_by_clinic.append((path + "/visits", {
+                "doctor_id": doctor_id, "patient_id": patient.json()["id"],
+                "starts_at": params["start"], "ends_at": params["end"],
+            }))
+
+        barrier = Barrier(2, timeout=5)
+
+        def reserve(item):
+            barrier.wait()
+            return self.client.post(item[0], headers=manager, json=item[1]).status_code
+
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            self.assertEqual(sorted(workers.map(reserve, requests_by_clinic)), [201, 409])
+        report = self.client.get(f"/clinics/{branch}/branches", headers=manager, params=params).json()
+        self.assertEqual(report["root_id"], root)
+        self.assertEqual([row["name"] for row in report["branches"]], ["Основная", "Северная"])
+        self.assertEqual(sum(row["scheduled"] for row in report["branches"]), 1)
+        self.assertNotIn("Тестовый пациент", str(report))
+
     def test_clinic_invites_schedule_and_role_boundaries(self):
         _, manager = self.account()
         receptionist_credentials, receptionist = self.account()
@@ -445,6 +492,8 @@ class ApiTests(unittest.TestCase):
         self.client.put(f"{billing}/services", headers=manager, json={**service, "price": 200000})
         invoice = self.client.get(billing, headers=manager, params=params).json()["visits"][0]
         self.assertEqual(invoice["amount"], service["price"])
+        totals = self.client.get(f"{base}/branches", headers=manager, params=params).json()["branches"][0]
+        self.assertEqual((totals["unpaid"], totals["completed"], totals["cancelled"]), (service["price"], 1, 1))
         payment = f"{billing}/invoices/{invoice['invoice_id']}/pay"
         self.assertEqual(self.client.post(payment, headers=doctor).status_code, 403)
         for _ in range(2):
@@ -453,6 +502,8 @@ class ApiTests(unittest.TestCase):
         period = {"start": (now - timedelta(hours=1)).isoformat(), "end": (now + timedelta(hours=1)).isoformat()}
         self.assertEqual(self.client.get(billing, headers=manager, params=period).json()["revenue"], service["price"])
 
+        totals = self.client.get(f"{base}/branches", headers=manager, params=period).json()["branches"][0]
+        self.assertEqual(totals["revenue"], service["price"])
         invite_url = f"{base}/patients/{patient_id}/invite"
         email = {"email": patient_account["email"]}
         self.assertEqual(self.client.post(invite_url, headers=doctor, json=email).status_code, 403)

@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import AwareDatetime, BaseModel, EmailStr
 from sqlalchemy import func, or_, select
 
-from app.api.clinic_schedule import lock_schedule
+from app.api.clinic_schedule import lock_schedule, network_ids
 from app.api.clinics import active_doctors
 from app.api.schedule_updates import commit_visit
 from app.core.clinic_access import CurrentUser, Db, Membership, log_event, require_role
@@ -74,7 +74,7 @@ def linked_cards(user_id: int):
 def cards(db: Db, user: CurrentUser):
     return db.execute(
         linked_cards(user.id).join(Clinic).with_only_columns(
-            ClinicPatient.id, ClinicPatient.full_name, Clinic.name.label("clinic"),
+            ClinicPatient.id, ClinicPatient.full_name, Clinic.name.label("clinic"), Clinic.address,
             maintain_column_froms=True,
         ).order_by(ClinicPatient.id.desc())
     ).mappings().all()
@@ -92,7 +92,7 @@ def available_times(db: Db, patient: ClinicPatient, doctor_id: int):
     first = now.replace(hour=9, minute=0, second=0, microsecond=0)
     end = first + timedelta(days=14)
     busy = db.execute(select(ClinicVisit.starts_at, ClinicVisit.ends_at).where(
-        ClinicVisit.clinic_id == patient.clinic_id, ClinicVisit.status != "cancelled",
+        ClinicVisit.clinic_id.in_(network_ids(db, patient.clinic_id)), ClinicVisit.status != "cancelled",
         or_(ClinicVisit.doctor_id == doctor_id, ClinicVisit.patient_id == patient.id),
         ClinicVisit.starts_at < end, ClinicVisit.ends_at > now,
     )).all()

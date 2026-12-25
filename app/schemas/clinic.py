@@ -17,6 +17,7 @@ class ClinicInfo(BaseModel):
     id: int
     name: str
     role: ClinicRole
+    address: str | None = None
 
 
 class InviteCreate(BaseModel):

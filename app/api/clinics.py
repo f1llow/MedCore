@@ -20,7 +20,7 @@ router = APIRouter(prefix="/clinics", tags=["Clinics"])
 @router.get("/", response_model=list[ClinicInfo])
 def list_clinics(db: Db, user: CurrentUser):
     rows = db.execute(
-        select(Clinic.id, Clinic.name, ClinicMember.role)
+        select(Clinic.id, Clinic.name, Clinic.address, ClinicMember.role)
         .join(ClinicMember, ClinicMember.clinic_id == Clinic.id)
         .where(ClinicMember.user_id == user.id)
         .order_by(Clinic.name, Clinic.id)

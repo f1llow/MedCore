@@ -11,6 +11,8 @@ class Clinic(Base):
 
     id = Column(Integer, primary_key=True)
     name = Column(String(120), nullable=False)
+    parent_id = Column(Integer, ForeignKey("clinics.id"), index=True)
+    address = Column(String(240))
 
 
 class ClinicMember(Base):
