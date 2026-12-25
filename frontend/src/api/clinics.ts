@@ -1,5 +1,5 @@
 import api from "./client";
-import type { AppointmentStatus } from "./appointments";
+import { appointmentLabels, type AppointmentStatus } from "./appointments";
 
 export type ClinicRole = "manager" | "receptionist" | "doctor";
 export type EmployeeRole = Exclude<ClinicRole, "manager">;
@@ -32,9 +32,26 @@ export interface ClinicVisit extends ClinicVisitFields {
   id: number;
   patient_name: string;
   doctor_name: string;
+  arrived_at: string | null;
+  started_at: string | null;
   status: AppointmentStatus;
   summary: string | null;
   patient_report: string | null;
+}
+
+export function visitLabel(visit: Pick<ClinicVisit, "status" | "started_at" | "arrived_at">) {
+  if (visit.status === "scheduled" && visit.arrived_at) return visit.started_at ? "На приёме" : "В очереди";
+  return appointmentLabels[visit.status];
+}
+
+export async function getQueue(clinicId: number, signal: AbortSignal) {
+  return (await api.get<ClinicVisit[]>(`/clinics/${clinicId}/queue`, { signal })).data;
+}
+
+export type QueueAction = "arrive" | "start" | "withdraw";
+
+export async function changeQueue(clinicId: number, visitId: number, action: QueueAction) {
+  await api.post(`/clinics/${clinicId}/visits/${visitId}/${action}`);
 }
 
 export interface Workload extends Doctor {

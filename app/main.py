@@ -14,6 +14,7 @@ from app.api.appointments import router as appointments_router
 from app.api.timeline import router as timeline_router
 from app.api.portal import router as portal_router
 from app.api.clinics import router as clinics_router
+from app.api.schedule_updates import router as updates_router
 from app.api.clinic_schedule import router as clinic_schedule_router
 
 app = FastAPI(
@@ -46,6 +47,7 @@ app.include_router(timeline_router)
 app.include_router(clinics_router)
 app.include_router(portal_router)
 app.include_router(clinic_schedule_router)
+app.include_router(updates_router)
 
 
 @app.get("/")

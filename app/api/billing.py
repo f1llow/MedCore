@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 from sqlalchemy import func, select
 
+from app.api.schedule_updates import commit_visit
 from app.api.clinic_schedule import check_range, find_visit, lock_schedule
 from app.core.clinic_access import Db, Membership, log_event, require_role
 from app.models import ClinicPatient, ClinicVisit
@@ -91,7 +92,7 @@ def issue(visit_id: int, data: Charge, db: Db, member: Membership):
     db.add(invoice)
     db.flush()
     log_event(db, member, "Выставление счёта", invoice.id)
-    db.commit()
+    commit_visit(db, visit)
 
 
 @router.post("/invoices/{invoice_id}/pay", status_code=204)
@@ -105,4 +106,4 @@ def mark_paid(invoice_id: int, db: Db, member: Membership):
     if invoice.paid_at is None:
         invoice.paid_at = datetime.now(UTC)
         log_event(db, member, "Регистрация оплаты счёта", invoice.id)
-        db.commit()
+        commit_visit(db, find_visit(db, member, invoice.visit_id))

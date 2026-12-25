@@ -1,8 +1,10 @@
 import { useCallback, useState, type FormEvent } from "react";
+import { useScheduleUpdates } from "../useScheduleUpdates";
 import Documents from "./Documents";
 import { money, type Invoice } from "../api/billing";
 import api, { getErrorMessage } from "../api/client";
-import { appointmentLabels, type AppointmentStatus } from "../api/appointments";
+import { visitLabel } from "../api/clinics";
+import type { AppointmentStatus } from "../api/appointments";
 import type { Doctor } from "../api/clinics";
 import { useRequest } from "../useRequest";
 
@@ -12,6 +14,8 @@ type Visit = Invoice & {
   starts_at: string;
   ends_at: string;
   doctor: string;
+  arrived_at: string | null;
+  started_at: string | null;
   status: AppointmentStatus;
   patient_report: string | null;
 };
@@ -77,7 +81,8 @@ function PatientSchedule({ card }: { card: Card }) {
   const load = useCallback(async (signal: AbortSignal) => {
     return (await api.get<{ visits: Visit[]; doctors: Doctor[] }>(path, { signal })).data;
   }, [path]);
-  const { result, reload } = useRequest(load);
+  const { result, reload, refresh: sync } = useRequest(load);
+  const connected = useScheduleUpdates("cards/" + card.id, sync);
   const [doctor, setDoctor] = useState(0);
   const [moving, setMoving] = useState<Visit | null>(null);
   const [notice, setNotice] = useState("");
@@ -112,6 +117,12 @@ function PatientSchedule({ card }: { card: Card }) {
   const selected = doctor || doctors[0]?.id;
   return (
     <>
+      {visits.filter(v => v.status === "scheduled" && v.arrived_at).map(v => (
+        <section className="workspace-panel queue-banner" key={v.id} role="status">
+          <h2>{v.started_at ? "Приём начался" : "Вы в очереди"}</h2>
+          <p>{v.doctor} · {date.format(new Date(v.starts_at))} МСК</p>
+        </section>
+      ))}
       <section className="workspace-panel workspace-form" id="reservation">
         <h2>{moving ? "Перенос приёма · " + date.format(new Date(moving.starts_at)) + " МСК" : "Запись к врачу"}</h2>
         {moving && <button className="workspace-button" onClick={() => setMoving(null)}>Отменить перенос</button>}
@@ -130,6 +141,7 @@ function PatientSchedule({ card }: { card: Card }) {
       <section className="workspace-panel">
         <div className="section-actions">
           <h2>Мои визиты</h2>
+          <small>{connected ? "Обновляются автоматически" : "Нет связи с расписанием"}</small>
           <button className="workspace-button" disabled={busy} onClick={() => refresh("")}>Обновить</button>
         </div>
         {error && <p role="alert">{error}</p>}
@@ -137,7 +149,7 @@ function PatientSchedule({ card }: { card: Card }) {
         <ul className="history-list">
           {visits.map(visit => (
             <li className="clinic-visit" key={visit.id}>
-              <h3>{visit.doctor} · {appointmentLabels[visit.status]}</h3>
+              <h3>{visit.doctor} · {visitLabel(visit)}</h3>
               <p>{date.formatRange(new Date(visit.starts_at), new Date(visit.ends_at))} МСК</p>
               {visit.invoice_id && visit.amount !== null && (
                 <p className="portal-invoice">Счёт №{visit.invoice_id} · {visit.service_name} · {money(visit.amount)} · {visit.paid_at ? "Оплачен" : "Ожидает оплаты"}</p>
@@ -155,7 +167,7 @@ function PatientSchedule({ card }: { card: Card }) {
                   }}>Печать / PDF</button>
                 </div>
               )}
-              {visit.status === "scheduled" && new Date(visit.starts_at) > new Date() && (
+              {visit.status === "scheduled" && !visit.arrived_at && new Date(visit.starts_at) > new Date() && (
                 <div className="section-actions">
                   {Date.parse(visit.ends_at) - Date.parse(visit.starts_at) === halfHour &&
                     <button className="workspace-button" disabled={busy} onClick={() => {

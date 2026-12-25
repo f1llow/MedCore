@@ -339,6 +339,10 @@ class ApiTests(unittest.TestCase):
         self.assertEqual([entry["id"] for entry in self.client.get(visits_url, headers=second_doctor, params=params).json()], [second_visit_id])
         summary = {"summary": "Синтетический итог тестового визита", "patient_report": "Для пациента"}
         complete = f"{visits_url}/{visit_id}/complete"
+        stream = f"/updates/clinics/{clinic_id}"
+        with self.client.websocket_connect(stream) as socket:
+            socket.send_text(outside["Authorization"].split()[1])
+            self.assertEqual(socket.receive()["code"], 4403)
         url = f"{visits_url}/{visit_id}"
         self.assertEqual(self.client.post(url + "/start", headers=doctor).status_code, 409)
         self.assertEqual(self.client.post(url + "/arrive", headers=doctor).status_code, 403)
@@ -354,6 +358,10 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.client.post(url + "/withdraw", headers=manager).status_code, 409)
         other = f"{visits_url}/{second_visit_id}"
         self.assertEqual(self.client.post(other + "/arrive", headers=manager).status_code, 204)
+        for headers, ids in [(manager, [visit_id, second_visit_id]), (doctor, [visit_id]), (second_doctor, [second_visit_id])]:
+            rows = self.client.get(f"{base}/queue", headers=headers).json()
+            self.assertEqual([row["id"] for row in rows], ids)
+            self.assertTrue(all(row["arrived_at"] for row in rows))
         self.assertEqual(self.client.post(other + "/start", headers=second_doctor).status_code, 409)
         self.assertEqual(self.client.post(other + "/withdraw", headers=manager).status_code, 204)
         draft_url = f"{visits_url}/{visit_id}/draft"

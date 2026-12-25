@@ -1,8 +1,8 @@
 import { useCallback, useState, type FormEvent } from "react";
 import ReportDraft from "./ReportDraft";
-import { appointmentLabels } from "../api/appointments";
+import { useScheduleUpdates } from "../useScheduleUpdates";
 import {
-  completeClinicVisit, getClinicVisits, getClinicWorkload, saveClinicVisit,
+  changeQueue, getQueue, visitLabel, type QueueAction, completeClinicVisit, getClinicVisits, getClinicWorkload, saveClinicVisit,
   type ClinicInfo, type ClinicVisit, type Doctor, type RegistryPatient,
 } from "../api/clinics";
 import { getErrorMessage } from "../api/client";
@@ -31,20 +31,38 @@ function ScheduleWeek({ clinic, roster, week, changeWeek }: {
   const starts = week.toISOString();
   const ends = dateAt(week, 7).toISOString();
   const load = useCallback(async (signal: AbortSignal) => {
-    const [visits, workload] = await Promise.all([
+    const [visits, queue, workload] = await Promise.all([
       getClinicVisits(clinic.id, starts, ends, signal),
+      getQueue(clinic.id, signal),
       clinic.role === "manager" ? getClinicWorkload(clinic.id, starts, ends, signal) : [],
     ]);
-    return { visits, workload };
+    return { visits, queue, workload };
   }, [clinic.id, clinic.role, starts, ends]);
-  const { result, reload } = useRequest(load);
+  const { result, reload, refresh } = useRequest(load);
+  const connected = useScheduleUpdates("clinics/" + clinic.id, refresh);
+  const [queueOnly, setQueueOnly] = useState(false);
   const [doctorFilter, setDoctorFilter] = useState("");
   const [draft, setDraft] = useState<Booking | null>(null);
   const [completion, setCompletion] = useState<{ visit: ClinicVisit; summary: string; report: string } | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const editing = Boolean(draft || completion);
+  const editing = Boolean(draft || completion || pending);
+
+  async function advance(visit: ClinicVisit, action: QueueAction) {
+    if (editing) return;
+    setPending(true);
+    setError("");
+    setNotice("");
+    try {
+      await changeQueue(clinic.id, visit.id, action);
+    } catch (reason) {
+      setError(getErrorMessage(reason, "Не удалось обновить очередь."));
+    } finally {
+      refresh();
+      setPending(false);
+    }
+  }
 
   const beginBooking = (visit?: ClinicVisit) => {
     if (!roster) return;
@@ -119,17 +137,39 @@ function ScheduleWeek({ clinic, roster, week, changeWeek }: {
   };
 
   const ready = result.status === "success";
-  const visits = ready ? result.data.visits.filter((visit) => !doctorFilter || String(visit.doctor_id) === doctorFilter) : [];
+  const visible = (visit: ClinicVisit) => !doctorFilter || String(visit.doctor_id) === doctorFilter;
+  const queue = ready ? result.data.queue.filter(visible) : [];
+  const active = queue.filter(v => v.started_at);
+  const waiting = queue.filter(v => !v.started_at);
+  const weekVisits = ready ? result.data.visits.filter(visible) : [];
+  const visits = queueOnly ? [...active, ...waiting] : weekVisits;
 
   return (
     <section className="workspace-panel clinic-schedule" aria-label="Расписание клиники">
       <h2>{clinic.role === "doctor" ? "Мои приёмы" : "Расписание клиники"}</h2>
-      <p>{rangeFormat.formatRange(week, dateAt(week, 6))}</p>
+      <div className="queue-banner entry-actions">
+        <div className="section-actions">
+          <h3>{clinic.role === "doctor" ? "Моя очередь" : "Электронная очередь"}</h3>
+          <small>{connected ? "Обновляется автоматически" : "Нет связи · обновите вручную"}</small>
+        </div>
+        <div className="section-actions">
+          <strong>Ожидают · {waiting.length}</strong>
+          <strong>На приёме · {active.length}</strong>
+          {clinic.role === "manager" && <strong>Завершено за неделю · {weekVisits.filter(v => v.status === "completed").length}</strong>}
+        </div>
+        {waiting.length > 0 && <p>Первым пришёл · {waiting[0].patient_name}</p>}
+        <div className="section-actions">
+          <button className="workspace-button" type="button" disabled={editing} aria-pressed={queueOnly}
+            onClick={() => setQueueOnly(!queueOnly)}>{queueOnly ? "К расписанию недели" : "Открыть очередь"}</button>
+          {queueOnly && <span>Сначала текущие приёмы, затем пациенты по времени прихода</span>}
+        </div>
+      </div>
+      {!queueOnly && <p className="entry-actions">{rangeFormat.formatRange(week, dateAt(week, 6))}</p>}
       <div className="section-actions entry-actions">
-        <button type="button" className="workspace-button" disabled={editing} onClick={() => changeWeek(-7)}>Предыдущая неделя</button>
-        <button type="button" className="workspace-button" disabled={editing} onClick={() => changeWeek(7)}>Следующая неделя</button>
+        <button type="button" className="workspace-button" disabled={editing || queueOnly} onClick={() => changeWeek(-7)}>Предыдущая неделя</button>
+        <button type="button" className="workspace-button" disabled={editing || queueOnly} onClick={() => changeWeek(7)}>Следующая неделя</button>
         <button type="button" className="workspace-button" disabled={!ready || editing} onClick={reload}>Обновить расписание</button>
-        {roster && (
+        {roster && !queueOnly && (
           <button type="button" className="workspace-button primary-action" disabled={!ready || editing || !roster.doctors.length || !roster.patients.length}
             onClick={() => beginBooking()}>Записать в клинику</button>
         )}
@@ -213,26 +253,40 @@ function ScheduleWeek({ clinic, roster, week, changeWeek }: {
       )}
       {ready && (
         <>
-          {visits.length === 0 ? <p className="entry-actions">На этой неделе нет приёмов.</p> : (
+          {visits.length === 0 ? <p className="entry-actions">{queueOnly ? "В очереди никого нет." : "На этой неделе нет приёмов."}</p> : (
             <ul className="history-list entry-actions">
               {visits.map((visit) => (
                 <li className="clinic-visit" key={visit.id}>
                   <h3>{clinic.role === "doctor" && visit.status === "cancelled" ? visit.patient_name : (
                     <a href={`#/clinic/${clinic.id}/patients/${visit.patient_id}`}>{visit.patient_name}</a>
                   )}</h3>
-                  <p>{visitFormat.formatRange(new Date(visit.starts_at), new Date(visit.ends_at))} · <span>{appointmentLabels[visit.status]}</span></p>
+                  <p>{visitFormat.formatRange(new Date(visit.starts_at), new Date(visit.ends_at))} · <span>{visitLabel(visit)}</span></p>
                   {clinic.role !== "doctor" && <p>Врач: {visit.doctor_name}</p>}
                   {visit.summary && <p className="analysis-text">{visit.summary}</p>}
                   {visit.patient_report && <p className="analysis-text">Для пациента · {visit.patient_report}</p>}
-                  {roster && visit.status !== "completed" && (
+                  {visit.status === "scheduled" && visit.arrived_at && (
+                    <p className="queue-time">Приход · {visitFormat.format(new Date(visit.arrived_at))}
+                      {visit.started_at && " · Начало · " + visitFormat.format(new Date(visit.started_at))}</p>
+                  )}
+                  {roster && visit.status === "scheduled" && !visit.started_at && (
+                    <button className="workspace-button" type="button" disabled={editing}
+                      onClick={() => advance(visit, visit.arrived_at ? "withdraw" : "arrive")}>
+                      {visit.arrived_at ? "Снять с очереди" : "Пациент пришёл"}
+                    </button>
+                  )}
+                  {roster && visit.status !== "completed" && !visit.arrived_at && (
                     <button className="workspace-button" type="button" disabled={editing} onClick={() => beginBooking(visit)}>Изменить запись</button>
                   )}
-                  {clinic.role === "doctor" && visit.status === "scheduled" && (
+                  {clinic.role === "doctor" && visit.status === "scheduled" && visit.arrived_at && !visit.started_at && (
+                    <button className="workspace-button primary-action" type="button" disabled={editing || active.length > 0}
+                      onClick={() => advance(visit, "start")}>Начать приём</button>
+                  )}
+                  {clinic.role === "doctor" && visit.status === "scheduled" && (!visit.arrived_at || visit.started_at) && (
                     <button className="workspace-button" type="button" disabled={editing} onClick={() => {
                       setError("");
                       setNotice("");
                       setCompletion({ visit, summary: "", report: "" });
-                    }}>Завершить приём</button>
+                    }}>{visit.started_at ? "Завершить приём" : "Внести итог без очереди"}</button>
                   )}
                 </li>
               ))}

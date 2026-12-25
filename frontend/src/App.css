@@ -340,6 +340,19 @@ body {
   overflow-wrap: anywhere;
 }
 
+.queue-banner {
+  display: grid;
+  gap: 12px;
+  background: var(--tint);
+  padding: 16px;
+  border-radius: 14px;
+  overflow-wrap: anywhere;
+}
+.queue-banner .section-actions { flex-wrap: wrap; gap: 10px 20px; }
+.queue-banner small { color: var(--muted); }
+.queue-banner strong, .queue-time { color: var(--accent); }
+.clinic-visit .workspace-button { margin-top: 6px; }
+
 .clinic-visit h3 {
   font-size: 16px;
 }

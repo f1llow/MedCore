@@ -171,15 +171,17 @@ function StaffWorkspace({ clinic }: { clinic: ClinicInfo }) {
 
   return (
     <>
+      {clinic.role === "receptionist" && <Registry clinicId={clinic.id} patients={result.data.patients} onAdded={reload} />}
       {clinic.role === "manager" && <InviteForm clinicId={clinic.id} />}
       {clinic.role === "manager" && <ClinicEvents clinicId={clinic.id} />}
-      <Billing clinicId={clinic.id} />
-      <Registry clinicId={clinic.id} patients={result.data.patients} onAdded={reload} />
+      {clinic.role === "manager" && <Billing clinicId={clinic.id} />}
+      {clinic.role === "manager" && <Registry clinicId={clinic.id} patients={result.data.patients} onAdded={reload} />}
       <div className="section-actions clinic-roster-refresh">
         <span>Врачей в клинике: {result.data.doctors.length}</span>
         <button className="workspace-button" type="button" onClick={reload}>Обновить список врачей и пациентов</button>
       </div>
       <ClinicSchedule clinic={clinic} roster={result.data} />
+      {clinic.role === "receptionist" && <Billing clinicId={clinic.id} />}
     </>
   );
 }
@@ -235,6 +237,7 @@ function ClinicList({ initialClinicId }: { initialClinicId: number | null }) {
           <>
             {selected ? (
               <div className="section-actions timeline-filter">
+                <h2>{{ manager: "Кабинет руководителя", receptionist: "Кабинет регистратора", doctor: "Кабинет врача" }[selected.role]}</h2>
                 <label htmlFor="active-clinic">Рабочее пространство</label>
                 <select id="active-clinic" value={selected.id} disabled={busy} onChange={(event) => setSelectedId(Number(event.target.value))}>
                   {clinics.map((clinic) => <option value={clinic.id} key={clinic.id}>{clinic.name} · {clinicRoles[clinic.role]}</option>)}

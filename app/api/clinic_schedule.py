@@ -8,6 +8,7 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from app.agents.medical_agent import call_ollama
+from app.api.schedule_updates import commit_visit
 from app.core.clinic_access import Db, Membership, log_event, require_role
 from app.models import Clinic, ClinicMember, ClinicPatient, ClinicVisit, User
 from app.schemas.clinic import (
@@ -70,6 +71,14 @@ def list_visits(db: Db, member: Membership, start: AwareDatetime, end: AwareDate
         visit_payload(visit, patient_name, doctor_name, member.role == "doctor")
         for visit, patient_name, doctor_name in rows
     ]
+
+
+@router.get("/queue", response_model=list[Visit])
+def queue(db: Db, member: Membership):
+    query = visible_visit_rows(member).where(
+        ClinicVisit.status == "scheduled", ClinicVisit.arrived_at.is_not(None),
+    ).order_by(ClinicVisit.arrived_at, ClinicVisit.id)
+    return [visit_payload(visit, patient, doctor, False) for visit, patient, doctor in db.execute(query)]
 
 
 def assigned_patient(db: Db, member: ClinicMember, patient_id: int):
@@ -149,6 +158,7 @@ def save_visit(db: Session, member: ClinicMember, fields: VisitFields, visit_id:
         if db.scalar(overlap.limit(1)) is not None:
             raise HTTPException(409, "У врача уже есть приём на это время.")
 
+    previous = (existing.doctor_id, existing.patient_id) if existing else None
     values = fields.model_dump(exclude={"status"})
     if existing is None:
         visit = ClinicVisit(clinic_id=member.clinic_id, status=new_status, **values)
@@ -162,7 +172,7 @@ def save_visit(db: Session, member: ClinicMember, fields: VisitFields, visit_id:
     action = "Создание записи" if existing is None else "Изменение записи"
     log_event(db, member, "Отмена записи" if new_status == "cancelled" else action, visit.id)
     result = visit_payload(visit, patient.full_name, doctor.full_name or doctor.email, False)
-    db.commit()
+    commit_visit(db, visit, previous)
     return result
 
 
@@ -185,7 +195,7 @@ def arrive(visit_id: int, db: Db, member: Membership):
         raise HTTPException(409, "Запись уже в очереди, завершена или отменена.")
     visit.arrived_at = datetime.now(UTC)
     log_event(db, member, "Приход пациента", visit.id)
-    db.commit()
+    commit_visit(db, visit)
 
 
 @router.post("/visits/{visit_id}/withdraw", status_code=204)
@@ -197,7 +207,7 @@ def withdraw(visit_id: int, db: Db, member: Membership):
         raise HTTPException(409, "Снять с очереди можно только ожидающего пациента.")
     visit.arrived_at = None
     log_event(db, member, "Снятие с очереди", visit.id)
-    db.commit()
+    commit_visit(db, visit)
 
 
 @router.post("/visits/{visit_id}/start", status_code=204)
@@ -216,7 +226,7 @@ def start_visit(visit_id: int, db: Db, member: Membership):
         raise HTTPException(409, "Врач или пациент уже на другом приёме.")
     visit.started_at = datetime.now(UTC)
     log_event(db, member, "Начало приёма", visit.id)
-    db.commit()
+    commit_visit(db, visit)
 
 
 class DraftRequest(BaseModel):
@@ -271,7 +281,7 @@ def complete_visit(visit_id: int, data: VisitComplete, db: Db, member: Membershi
     visit.summary = data.summary
     visit.patient_report = data.patient_report
     log_event(db, member, "Завершение приёма", visit.id)
-    db.commit()
+    commit_visit(db, visit)
 
 
 @router.get("/workload", response_model=list[DoctorWorkload])

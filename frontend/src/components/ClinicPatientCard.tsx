@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import Documents from "./Documents";
-import { appointmentLabels, type AppointmentStatus } from "../api/appointments";
+import { visitLabel } from "../api/clinics";
+import type { AppointmentStatus } from "../api/appointments";
 import { getPatientVisitHistory } from "../api/clinics";
 import { getErrorMessage } from "../api/client";
 import { useRequest } from "../useRequest";
@@ -57,7 +58,7 @@ function HistoryPage({ clinicId, patientId, query, onChange }: {
             <li className="clinic-visit" key={visit.id}>
               <p>
                 <time dateTime={visit.starts_at}>{visitFormat.formatRange(new Date(visit.starts_at), new Date(visit.ends_at))}</time>
-                {" · "}<span>{appointmentLabels[visit.status]}</span>
+                {" · "}<span>{visitLabel(visit)}</span>
               </p>
               <p>Врач: {visit.doctor_name}</p>
               {visit.summary && (

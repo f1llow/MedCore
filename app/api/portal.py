@@ -8,6 +8,7 @@ from sqlalchemy import func, or_, select
 
 from app.api.clinic_schedule import lock_schedule
 from app.api.clinics import active_doctors
+from app.api.schedule_updates import commit_visit
 from app.core.clinic_access import CurrentUser, Db, Membership, log_event, require_role
 from app.models import Clinic, ClinicPatient, ClinicVisit, User
 from app.models.clinic import Invoice, PatientAccess
@@ -156,8 +157,9 @@ def reserve(db: Db, patient: ClinicPatient, data: Reservation, visit_id: int | N
         db.add(visit)
     visit.starts_at = data.starts_at
     visit.ends_at = data.starts_at + DURATION
+    previous = (visit.doctor_id, visit.patient_id) if visit_id is not None else None
     visit.doctor_id = data.doctor_id
-    db.commit()
+    commit_visit(db, visit, previous)
 
 
 @router.post("/portal/cards/{patient_id}/visits", status_code=204)
@@ -176,4 +178,4 @@ def cancel(patient_id: int, visit_id: int, db: Db, user: CurrentUser):
     lock_schedule(db, patient.clinic_id)
     visit = editable_visit(db, patient, visit_id)
     visit.status = "cancelled"
-    db.commit()
+    commit_visit(db, visit)

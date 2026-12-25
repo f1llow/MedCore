@@ -27,7 +27,7 @@ test("Patients, medical records, consultations, statistics, and logout", { timeo
       host: "127.0.0.1",
       strictPort: true,
       proxy: {
-        "/api": { target: api.origin, rewrite: (path) => path.replace(/^\/api/, "") },
+        "/api": { target: api.origin, ws: true, rewrite: (path) => path.replace(/^\/api/, "") },
       },
     },
   });
@@ -263,7 +263,22 @@ test("Patients, medical records, consultations, statistics, and logout", { timeo
     await receptionist.getByText("Приём сохранён.").waitFor();
     await receptionist.getByRole("heading", { name: "Синтетический пациент клиники" }).waitFor();
 
-    await doctor.getByRole("button", { name: "Обновить расписание" }).click();
+    const patient = await browser.newPage({ viewport: { width: 375, height: 860 } });
+    patient.setDefaultTimeout(7500);
+    await signUp(patient, patientMail, "Пациент");
+    await patient.getByRole("link", { name: "Кабинет пациента" }).click();
+    await patient.getByLabel("Код пациента").fill(patientCode);
+    await patient.getByRole("button", { name: "Подключить карту" }).click();
+    await patient.getByRole("heading", { name: /Запланирован/ }).waitFor();
+    await doctor.getByRole("button", { name: "Внести итог без очереди" }).waitFor();
+    await receptionist.getByRole("button", { name: "Пациент пришёл" }).click();
+    await patient.getByRole("heading", { name: "Вы в очереди" }).waitFor();
+    await doctor.getByText("Ожидают · 1").waitFor();
+    await doctor.getByRole("button", { name: "Открыть очередь" }).click();
+    await doctor.getByRole("button", { name: "Начать приём" }).click();
+    await receptionist.getByText("На приёме", { exact: true }).waitFor();
+    await patient.getByRole("heading", { name: "Приём начался" }).waitFor();
+    await doctor.getByRole("button", { name: "К расписанию недели" }).click();
     await doctor.getByRole("button", { name: "Завершить приём" }).click();
     const completion = doctor.getByRole("form", { name: "Завершение приёма" });
     const privateOutcome = "Синтетический итог врача";
@@ -291,13 +306,11 @@ test("Patients, medical records, consultations, statistics, and logout", { timeo
     await doctorCard.getByText(privateOutcome, { exact: true }).waitFor();
     await doctorCard.getByRole("combobox", { name: "Статус визита" }).selectOption("scheduled");
     await doctorCard.getByText("Визитов по этому фильтру пока нет.").waitFor();
-    await receptionist.getByRole("button", { name: "Обновить расписание" }).click();
     await receptionist.getByText("Завершён", { exact: true }).waitFor();
     assert.equal(await receptionist.getByText(privateOutcome, { exact: true }).count(), 0);
     await receptionist.getByRole("link", { name: "Синтетический пациент клиники", exact: true }).click();
     await receptionistCard.getByText("Завершён", { exact: true }).waitFor();
     assert.equal(await receptionistCard.getByText("Итог визита", { exact: true }).count(), 0);
-    await manager.getByRole("button", { name: "Обновить расписание" }).click();
     await manager.getByRole("region", { name: "Загрузка врачей" }).getByText(/Завершено: 1/).waitFor();
     assert.equal(await manager.getByText(privateOutcome, { exact: true }).count(), 0);
 
@@ -321,12 +334,6 @@ test("Patients, medical records, consultations, statistics, and logout", { timeo
     await manager.getByText(/^Завершение приёма №/).waitFor();
     assert.equal(await manager.getByText(privateOutcome, { exact: true }).count(), 0);
 
-    const patient = await browser.newPage({ viewport: { width: 375, height: 860 } });
-    patient.setDefaultTimeout(7500);
-    await signUp(patient, patientMail, "Пациент");
-    await patient.getByRole("link", { name: "Кабинет пациента" }).click();
-    await patient.getByLabel("Код пациента").fill(patientCode);
-    await patient.getByRole("button", { name: "Подключить карту" }).click();
     await patient.getByText(/Счёт №.*Осмотр.*Оплачен/).waitFor();
     await patient.getByText("Открытое заключение").waitFor();
     assert.equal(await patient.getByText(privateOutcome).count(), 0);
