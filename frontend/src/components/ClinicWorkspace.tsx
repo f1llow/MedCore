@@ -5,6 +5,7 @@ import {
 } from "../api/clinics";
 import api, { getErrorMessage } from "../api/client";
 import { useRequest } from "../useRequest";
+import Branches from "./Branches";
 import Billing from "./Billing";
 import ClinicEvents from "./ClinicEvents";
 import ClinicSchedule from "./ClinicSchedule";
@@ -187,7 +188,7 @@ function StaffWorkspace({ clinic }: { clinic: ClinicInfo }) {
 }
 
 function ClinicList({ initialClinicId }: { initialClinicId: number | null }) {
-  const { result, reload } = useRequest(listClinics);
+  const { result, reload, refresh } = useRequest(listClinics);
   const [selectedId, setSelectedId] = useState(initialClinicId);
   const [clinicName, setClinicName] = useState("");
   const [token, setToken] = useState("");
@@ -220,6 +221,12 @@ function ClinicList({ initialClinicId }: { initialClinicId: number | null }) {
     }
   };
 
+  function openClinic(id: number) {
+    setSelectedId(id);
+    setNotice("");
+    window.location.hash = "#/clinic?clinic=" + id;
+  }
+
   const clinics = result.status === "success" ? result.data : [];
   const selected = clinics.find(({ id }) => id === selectedId) ?? clinics[0];
 
@@ -239,9 +246,10 @@ function ClinicList({ initialClinicId }: { initialClinicId: number | null }) {
               <div className="section-actions timeline-filter">
                 <h2>{{ manager: "Кабинет руководителя", receptionist: "Кабинет регистратора", doctor: "Кабинет врача" }[selected.role]}</h2>
                 <label htmlFor="active-clinic">Рабочее пространство</label>
-                <select id="active-clinic" value={selected.id} disabled={busy} onChange={(event) => setSelectedId(Number(event.target.value))}>
+                <select id="active-clinic" value={selected.id} disabled={busy} onChange={(event) => openClinic(Number(event.target.value))}>
                   {clinics.map((clinic) => <option value={clinic.id} key={clinic.id}>{clinic.name} · {clinicRoles[clinic.role]}</option>)}
                 </select>
+                {selected.address && <span>{selected.address}</span>}
               </div>
             ) : <p>Создайте клинику или примите приглашение сотрудника.</p>}
             <details className="clinic-disclosure">
@@ -263,6 +271,8 @@ function ClinicList({ initialClinicId }: { initialClinicId: number | null }) {
         {notice && <p className="workspace-notice entry-actions" role="status">{notice}</p>}
         {error && <p className="workspace-error entry-actions" role="alert">{error}</p>}
       </section>
+      {selected?.role === "manager" && <Branches key={"network-" + selected.id} clinicId={selected.id}
+        changed={() => { setSelectedId(selected.id); refresh(); }} open={openClinic} />}
       {selected && (selected.role === "doctor"
         ? <ClinicSchedule key={selected.id} clinic={selected} />
         : <StaffWorkspace key={selected.id} clinic={selected} />)}

@@ -8,6 +8,7 @@ export interface ClinicInfo {
   id: number;
   name: string;
   role: ClinicRole;
+  address?: string | null;
 }
 
 export interface Doctor {

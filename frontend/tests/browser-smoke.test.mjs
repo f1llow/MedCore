@@ -367,5 +367,27 @@ test("Patients, medical records, consultations, statistics, and logout", { timeo
     patient.once("dialog", dialog => dialog.accept());
     await patient.getByRole("button", { name: "Отменить запись" }).click();
     await patient.getByText("Запись отменена.").waitFor();
+
+    const network = manager.getByText("Филиалы и сводка по сети", { exact: true });
+    await network.click();
+    await manager.getByRole("button", { name: "Добавить филиал" }).click();
+    await manager.getByLabel("Название филиала").fill("Северный");
+    await manager.getByLabel("Адрес филиала").fill("Улица Мира, 1");
+    await manager.getByRole("button", { name: "Сохранить филиал" }).click();
+    await manager.getByText("Филиал создан.").waitFor();
+    const north = manager.getByRole("article", { name: "Северный" });
+    await north.getByText("Сотрудники · 1").waitFor();
+    await north.getByRole("button", { name: "Изменить" }).click();
+    await manager.getByLabel("Адрес филиала").fill("Улица Мира, 2");
+    await manager.getByRole("button", { name: "Сохранить филиал" }).click();
+    await north.getByText("Улица Мира, 2").waitFor();
+    const search = manager.getByLabel("Поиск по филиалам и сотрудникам");
+    await search.fill("Мира");
+    assert.equal(await manager.locator(".network-card").count(), 1);
+    await north.getByRole("button", { name: "Открыть" }).click();
+    await manager.getByText("Улица Мира, 2", { exact: true }).waitFor();
+    await manager.getByText("Регистратура · 0", { exact: true }).waitFor();
+    await manager.getByText("Врачей в клинике: 0").waitFor();
+    assert.equal(await receptionist.getByText("Филиалы и сводка по сети").count(), 0);
   });
 });

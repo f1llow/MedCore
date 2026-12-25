@@ -328,6 +328,28 @@ body {
   font-weight: 650;
 }
 
+.network-totals, .network-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.network-totals > div {
+  background: var(--tint);
+  border-radius: 12px;
+  padding: 14px;
+}
+.network-totals strong { display: block; color: var(--accent); font-size: 21px; }
+.network-card {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.network-card small { color: var(--accent); font-weight: 650; }
+
 .clinic-roster-refresh {
   padding-inline: 8px;
 }

@@ -8,7 +8,7 @@ import type { AppointmentStatus } from "../api/appointments";
 import type { Doctor } from "../api/clinics";
 import { useRequest } from "../useRequest";
 
-type Card = { id: number; full_name: string; clinic: string };
+type Card = { id: number; full_name: string; clinic: string; address: string | null };
 type Visit = Invoice & {
   id: number;
   starts_at: string;
@@ -218,6 +218,7 @@ export default function Portal() {
             {cards.map(item => <option key={item.id} value={item.id}>{item.clinic} · {item.full_name}</option>)}
           </select>
         </label>}
+        {card?.address && <p>{card.address}</p>}
         <details open={!card} className="clinic-disclosure">
           <summary>Подключить карту клиники</summary>
           <form onSubmit={join} className="workspace-form entry-actions">
