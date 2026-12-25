@@ -112,7 +112,7 @@ def card(patient_id: int, db: Db, user: CurrentUser):
     patient = own_card(db, user, patient_id)
     visits = db.execute(select(
         ClinicVisit.id, ClinicVisit.starts_at, ClinicVisit.ends_at, ClinicVisit.status,
-        ClinicVisit.patient_report, func.coalesce(User.full_name, User.email).label("doctor"),
+        ClinicVisit.arrived_at, ClinicVisit.started_at, ClinicVisit.patient_report, func.coalesce(User.full_name, User.email).label("doctor"),
         Invoice.id.label("invoice_id"), Invoice.amount, Invoice.service_name, Invoice.paid_at,
     ).select_from(ClinicVisit).join(User, User.id == ClinicVisit.doctor_id).outerjoin(
         Invoice, Invoice.visit_id == ClinicVisit.id,
@@ -137,7 +137,7 @@ def editable_visit(db: Db, patient: ClinicPatient, visit_id: int):
     ))
     if visit is None:
         raise HTTPException(404, "Приём не найден.")
-    if visit.status != "scheduled" or visit.starts_at <= datetime.now(UTC):
+    if visit.status != "scheduled" or visit.arrived_at or visit.starts_at <= datetime.now(UTC):
         raise HTTPException(409, "Изменить можно только предстоящий приём.")
     return visit
 

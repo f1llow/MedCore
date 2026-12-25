@@ -339,6 +339,23 @@ class ApiTests(unittest.TestCase):
         self.assertEqual([entry["id"] for entry in self.client.get(visits_url, headers=second_doctor, params=params).json()], [second_visit_id])
         summary = {"summary": "Синтетический итог тестового визита", "patient_report": "Для пациента"}
         complete = f"{visits_url}/{visit_id}/complete"
+        url = f"{visits_url}/{visit_id}"
+        self.assertEqual(self.client.post(url + "/start", headers=doctor).status_code, 409)
+        self.assertEqual(self.client.post(url + "/arrive", headers=doctor).status_code, 403)
+        self.assertEqual(self.client.post(url + "/arrive", headers=receptionist).status_code, 204)
+        self.assertEqual(self.client.post(url + "/withdraw", headers=manager).status_code, 204)
+        self.assertEqual(self.client.post(url + "/arrive", headers=receptionist).status_code, 204)
+        self.assertEqual(self.client.post(url + "/arrive", headers=receptionist).status_code, 409)
+        self.assertEqual(self.client.put(url, headers=manager, json={**appt, "status": "cancelled"}).status_code, 409)
+        self.assertEqual(self.client.post(complete, headers=doctor, json=summary).status_code, 409)
+        self.assertEqual(self.client.post(url + "/start", headers=second_doctor).status_code, 404)
+        self.assertEqual(self.client.post(url + "/start", headers=manager).status_code, 403)
+        self.assertEqual(self.client.post(url + "/start", headers=doctor).status_code, 204)
+        self.assertEqual(self.client.post(url + "/withdraw", headers=manager).status_code, 409)
+        other = f"{visits_url}/{second_visit_id}"
+        self.assertEqual(self.client.post(other + "/arrive", headers=manager).status_code, 204)
+        self.assertEqual(self.client.post(other + "/start", headers=second_doctor).status_code, 409)
+        self.assertEqual(self.client.post(other + "/withdraw", headers=manager).status_code, 204)
         draft_url = f"{visits_url}/{visit_id}/draft"
         source = {"text": "Тестовый текст для пациента"}
         with patch("app.api.clinic_schedule.call_ollama", return_value="Отредактированный текст") as editor:

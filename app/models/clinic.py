@@ -87,6 +87,8 @@ class ClinicVisit(Base):
     patient_id = Column(Integer, nullable=False)
     starts_at = Column(DateTime(timezone=True), nullable=False)
     ends_at = Column(DateTime(timezone=True), nullable=False)
+    arrived_at = Column(DateTime(timezone=True))
+    started_at = Column(DateTime(timezone=True))
     status = Column(String(16), nullable=False)
     patient_report = Column(String(2000), nullable=True)
     summary = Column(String(1000), nullable=True)

@@ -74,6 +74,8 @@ class Visit(VisitFields):
     id: int
     patient_name: str
     doctor_name: str
+    arrived_at: AwareDatetime | None
+    started_at: AwareDatetime | None
     status: VisitStatus
     summary: str | None = None
     patient_report: str | None = None

@@ -1,5 +1,5 @@
 import re
-from datetime import datetime
+from datetime import UTC, datetime
 
 import requests
 from fastapi import APIRouter, HTTPException, Query, status
@@ -34,6 +34,7 @@ def visit_payload(visit: ClinicVisit, patient_name: str, doctor_name: str, inclu
         id=visit.id, patient_id=visit.patient_id, doctor_id=visit.doctor_id,
         patient_name=patient_name, doctor_name=doctor_name, starts_at=visit.starts_at,
         ends_at=visit.ends_at, status=visit.status, summary=visit.summary if include_summary else None,
+        arrived_at=visit.arrived_at, started_at=visit.started_at,
         patient_report=visit.patient_report if include_summary else None,
     )
 
@@ -117,6 +118,8 @@ def save_visit(db: Session, member: ClinicMember, fields: VisitFields, visit_id:
     require_role(member, "manager", "receptionist")
     lock_schedule(db, member.clinic_id)
     existing = find_visit(db, member, visit_id) if visit_id is not None else None
+    if existing is not None and existing.arrived_at and existing.status == "scheduled":
+        raise HTTPException(409, "Пациент уже в очереди или на приёме.")
     if existing is not None and existing.status == "completed":
         raise HTTPException(409, "Завершённый приём нельзя перенести или отменить.")
 
@@ -173,6 +176,49 @@ def change_visit(visit_id: int, data: VisitUpdate, db: Db, member: Membership):
     return save_visit(db, member, data, visit_id)
 
 
+@router.post("/visits/{visit_id}/arrive", status_code=204)
+def arrive(visit_id: int, db: Db, member: Membership):
+    require_role(member, "manager", "receptionist")
+    lock_schedule(db, member.clinic_id)
+    visit = find_visit(db, member, visit_id)
+    if visit.status != "scheduled" or visit.arrived_at:
+        raise HTTPException(409, "Запись уже в очереди, завершена или отменена.")
+    visit.arrived_at = datetime.now(UTC)
+    log_event(db, member, "Приход пациента", visit.id)
+    db.commit()
+
+
+@router.post("/visits/{visit_id}/withdraw", status_code=204)
+def withdraw(visit_id: int, db: Db, member: Membership):
+    require_role(member, "manager", "receptionist")
+    lock_schedule(db, member.clinic_id)
+    visit = find_visit(db, member, visit_id)
+    if visit.status != "scheduled" or not visit.arrived_at or visit.started_at:
+        raise HTTPException(409, "Снять с очереди можно только ожидающего пациента.")
+    visit.arrived_at = None
+    log_event(db, member, "Снятие с очереди", visit.id)
+    db.commit()
+
+
+@router.post("/visits/{visit_id}/start", status_code=204)
+def start_visit(visit_id: int, db: Db, member: Membership):
+    require_role(member, "doctor")
+    lock_schedule(db, member.clinic_id)
+    visit = find_visit(db, member, visit_id)
+    if visit.status != "scheduled" or not visit.arrived_at or visit.started_at:
+        raise HTTPException(409, "Начать приём можно только для ожидающего пациента.")
+    busy = select(ClinicVisit.id).where(
+        ClinicVisit.clinic_id == member.clinic_id,
+        ClinicVisit.status == "scheduled", ClinicVisit.started_at.is_not(None),
+        (ClinicVisit.doctor_id == member.user_id) | (ClinicVisit.patient_id == visit.patient_id),
+    )
+    if db.scalar(busy.limit(1)) is not None:
+        raise HTTPException(409, "Врач или пациент уже на другом приёме.")
+    visit.started_at = datetime.now(UTC)
+    log_event(db, member, "Начало приёма", visit.id)
+    db.commit()
+
+
 class DraftRequest(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
 
@@ -219,6 +265,8 @@ def complete_visit(visit_id: int, data: VisitComplete, db: Db, member: Membershi
     visit = find_visit(db, member, visit_id)
     if visit.status != "scheduled":
         raise HTTPException(409, "Завершить можно запланированный приём.")
+    if visit.arrived_at and not visit.started_at:
+        raise HTTPException(409, "Сначала начните приём.")
     visit.status = "completed"
     visit.summary = data.summary
     visit.patient_report = data.patient_report
